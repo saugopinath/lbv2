@@ -28,6 +28,8 @@ class Create extends Component
 
     public $roles = [], $offices = [], $states = [], $mapping_levels = [], $districts = [];
     public $scheme = [], $schemes = [];
+    public $mappingCount = 1;
+    public $removedMappings = [];
 
     protected $rules = [
         'name' => 'required|string|max:255',
@@ -99,6 +101,15 @@ class Create extends Component
                 ->get();
         }
     }
+    public function addMapping()
+    {
+        $this->mappingCount++;
+    }
+    public function removeMapping($index)
+{
+    $this->removedMappings[] = $index;
+}
+    
     #[Loggable(level: 'C', nickname: 'Create User')]
     public function submit()
     {

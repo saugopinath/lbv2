@@ -27,8 +27,21 @@
                         wire:model="password" />
                 </div>
             </fieldset>
+            {{-- @for ($i = 0; $i < $mappingCount; $i++) --}}
+            {{-- <fieldset class="border border-gray-200 rounded-xl p-4"> --}}
+                @for ($i = 0; $i < $mappingCount; $i++)
+    @if (!in_array($i, $removedMappings))
+        <fieldset class="border border-gray-200 rounded-xl p-4 relative">
 
-            <fieldset class="border border-gray-200 rounded-xl p-4">
+            @if ($i > 0)
+                <button type="button"
+                        wire:click="removeMapping({{ $i }})"
+                        class="absolute top-3 right-3 text-red-500 hover:text-red-700 text-xl font-bold"
+                        title="Remove">
+                    &times;
+                </button>
+            @endif
+                
                 <div class="grid gap-6 mt-3 md:grid-cols-3">
 
                     <x-form.multiselect name="scheme" label="Scheme" wire:model="scheme" :options="$schemes" required />
@@ -79,7 +92,15 @@
                     </x-form.select>
                 </div>
             </fieldset>
-            <div class="flex items-center mt-6 gap-3">
+             @endif
+            @endfor
+            <div class="flex justify-end mt-6">
+    <x-button.primary type="button" wire:click="addMapping">
+    Add More
+</x-button.primary>
+</div>
+
+<div class="flex items-center mt-6 gap-3">
                 <x-button.primary type="submit" class="bg-blue-500 text-white whitespace-nowrap cursor-pointer">
                     Create
                 </x-button.primary>
