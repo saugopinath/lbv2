@@ -114,5 +114,7 @@
     </div>
 
     {{-- Validation error --}}
-    <x-form.error name="{{ $attributes->get('wire:model') }}" />
+    {{-- <x-form.error name="{{ $attributes->get('wire:model') }}" /> --}}
+         <x-form.error name="{{ $attributes->wire('model')->value() }}" />
+
 </div>
