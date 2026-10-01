@@ -139,6 +139,7 @@ class RolePermissionManagementEditModal extends Component
         $this->reset(['isOpen', 'roleId', 'roleName', 'permissions', 'selectedPermissions']);
         $this->dispatch('refreshDatatable');
     }
+    
     public function render()
     {
         return view('livewire.role-permission-management.role-permission-management-edit-modal');
