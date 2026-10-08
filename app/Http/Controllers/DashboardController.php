@@ -86,10 +86,39 @@ class DashboardController extends Controller
         }
 
         Session::put('lgd_session', $lgd_session);
+        $activeMappings = $allMappings->where('is_active', 1);
+
+if ($activeMappings->pluck('scheme_id')->filter()->unique()->count() === 1) {
+    $mapping = $activeMappings->first();
+    $schemeList = Scheme::where('id', $mapping->scheme_id)
+    ->get(['id', 'name', 'short_name', 'description', 'department_id'])
+    ->map(function ($scheme) {
+        return [
+            'id' => $scheme->id,
+            'name' => $scheme->name,
+            'short_name' => $scheme->short_name,
+            'description' => $scheme->description,
+            'department_id' => $scheme->department_id,
+        ];
+    })
+    ->toArray();
+
+   $duty = [
+    'role' => $mapping->role_id,
+    'office' => $mapping->office_id,
+    'office_address' => $mapping->Office->address,
+    'scheme_list' => $schemeList,
+];
+
+Session::put('cur-duty', Crypt::encrypt($duty));
+// dd(Crypt::decrypt(Session::get('cur-duty')));
+    // dd(Session::get('cur-duty'));
+}
 
         $roleID = $roleSchemeOfficeMappings->role_id ?? 0;
 
-        $dashBoardVisible = ($roleID == 1) ? 1 : 0;
+        // $dashBoardVisible = ($roleID == 1) ? 1 : 0;
+        $dashBoardVisible = 1;
 
         return view('admin.index', compact('dashBoardVisible'));
     }

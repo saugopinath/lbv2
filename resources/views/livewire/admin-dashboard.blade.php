@@ -8,7 +8,83 @@
         </div>
         <h1 class="text-3xl font-extrabold text-gray-800 dark:text-white tracking-tight">Admin Dashboard</h1>
     </div>
+    <!-- Please Choose Your Duty -->
+   @if(count($schemes ?? []) > 1)
+    <div class="rounded-2xl bg-white p-6 shadow-lg border border-gray-100">
 
+    <div class="mb-6">
+    <h2 class="text-2xl font-bold text-gray-800 dark:text-white">
+        Please Choose Your Duty
+    </h2>
+</div>
+@if($dutyMessage)
+    <div class="text-green-600 font-semibold mb-3">
+        {{ $dutyMessage }}
+    </div>
+@endif
+
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+        <!-- Role -->
+        <div>
+            <label class="block text-sm font-semibold text-gray-700 mb-2">
+                Role
+            </label>
+            <select wire:model.live="selectedRole"
+        class="w-full rounded-lg border border-gray-300 px-3 py-2.5">
+    <option value="">Select Role</option>
+
+    @foreach($duties as $duty)
+       <option value="{{ $duty->role_id }}">
+    {{ $duty->Role->name }}
+</option>
+    @endforeach
+</select>
+        </div>
+
+        <!-- Office Name -->
+        <div>
+            <label class="block text-sm font-semibold text-gray-700 mb-2">
+                Office Name
+            </label>
+           <select wire:model.live="selectedOffice"
+        class="w-full rounded-lg border border-gray-300 px-3 py-2.5">
+    <option value="">Select Office Name</option>
+
+    @foreach($duties as $duty)
+        @if((string) $duty->role_id === (string) $selectedRole && $duty->Office)
+            <option value="{{ $duty->office_id }}">
+                {{ $duty->Office->name }}
+            </option>
+        @endif
+    @endforeach
+</select>
+        </div>
+
+        <!-- Office Address -->
+        <div>
+            <label class="block text-sm font-semibold text-gray-700 mb-2">
+                Office Address
+            </label>
+            <input
+    type="text"
+    wire:model="officeAddress"
+    placeholder="Office Address"
+    class="w-full rounded-lg border border-gray-300 px-3 py-2.5">
+        </div>
+
+    </div>
+
+    <div class="mt-6 flex justify-center">
+        <button
+    type="button"
+    wire:click="saveDuty({{ $selectedRole }}, {{ $selectedOffice }})"
+    class="px-8 py-2.5 rounded-lg bg-green-600 text-white font-semibold shadow-md hover:bg-green-700 transition">
+    GO
+</button>
+    </div>
+
+</div>
+@endif
     <!-- Summary Stats Grid -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <!-- Total Users -->

@@ -7,6 +7,9 @@ use App\Models\User;
 use App\Models\Scheme;
 use App\Models\UserPageVisitLog;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
+use App\Models\UserRoleSchemeOfficeMapping;
+use Illuminate\Support\Facades\Crypt;
 use Carbon\Carbon;
 use Spatie\Activitylog\Models\Activity;
 
@@ -17,14 +20,78 @@ class AdminDashboard extends Component
     public $browserData = [];
     public $hourlyVisits = [];
     public $recentActivity = [];
+    public $schemes = [];
+    public $selectedRole = '';
+    public $selectedOffice = '';
+    public $duties = [];
+    public $officeAddress = '';
+    public $dutyMessage = '';
 
     public function mount()
     {
+        $this->schemes = DB::table('user_role_scheme_office_mappings')
+            ->where('user_id', Auth::id())
+            ->where('is_active', 1)
+            ->pluck('scheme_id')
+            ->unique()
+            ->values()
+            ->toArray();
+            $this->duties = UserRoleSchemeOfficeMapping::with('Office')
+    ->where('user_id', Auth::id())
+    ->where('is_active', 1)
+    ->get();
+
         $this->loadStats();
         $this->loadChartData();
         $this->loadRecentActivity();
     }
+    public function updatedSelectedOffice($officeId)
+{
+    $this->officeAddress = DB::table('office_masters')
+        ->where('id', $officeId)
+        ->value('address') ?? '';
+}
+    public function saveDuty($roleId, $officeId)
+{
+    $mapping = UserRoleSchemeOfficeMapping::where('user_id', Auth::id())
+        ->where('role_id', $roleId)
+        ->where('office_id', $officeId)
+        ->where('is_active', 1)
+        ->first();
 
+    if ($mapping && $mapping->Office) {
+        $schemeList = Scheme::whereIn(
+        'id',
+        UserRoleSchemeOfficeMapping::where('user_id', Auth::id())
+            ->where('role_id', $mapping->role_id)
+            ->where('is_active', 1)
+            ->pluck('scheme_id')
+    )
+    ->get(['id', 'name', 'short_name', 'description', 'department_id'])
+    ->map(function ($scheme) {
+        return [
+            'id' => $scheme->id,
+            'name' => $scheme->name,
+            'short_name' => $scheme->short_name,
+            'description' => $scheme->description,
+            'department_id' => $scheme->department_id,
+        ];
+    })
+    ->toArray();
+        $duty = [
+    'role' => $mapping->role_id,
+    'office' => $mapping->office_id,
+    'office_address' => $mapping->Office->address,
+    'scheme_list' => $schemeList,
+];
+
+session()->put('cur-duty', Crypt::encrypt($duty));
+// dd(Crypt::decrypt(session()->get('cur-duty')));
+        // dd(session()->get('cur-duty'));
+        $this->dutyMessage = 'Duty selected successfully.';
+        
+    }
+}
     public function loadStats()
     {
         $this->stats = [
