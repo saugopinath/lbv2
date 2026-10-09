@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Models\DupcheckschemeconfigSetting;
 use App\Models\Scheme;
+use App\Models\DynamicWorkflowSchemeModule;
 use Livewire\Component;
 use Illuminate\Support\Facades\DB;
 use Exception;
@@ -12,12 +13,16 @@ class DupCheckSchemeConfigSettings extends Component
 {
     public $schemeId;
     public $moduleId;
+    public $schemeModuleId;
+    public bool $isEdit = false;
+    public bool $already = false;
     public $dupcheckOptions = [];
     public $schemeOptions = [];
     public $config = [];
 
-    public function mount($schemeId, $moduleId)
+    public function mount($schemeId, $moduleId, $isEdit = false)
     {
+        $this->isEdit = $isEdit || request()->has('scheme_id');
         $this->schemeId = $schemeId;
         $this->moduleId = $moduleId;
         $this->dupcheckOptions = [
@@ -27,7 +32,8 @@ class DupCheckSchemeConfigSettings extends Component
             'CS' => 'Caste Certificate Number',
         ];
 
-        $this->schemeOptions = Scheme::where('id', '!=', $schemeId)
+        $this->schemeOptions = Scheme::select('id', 'name')
+            ->where('id', '!=', $schemeId)
             ->pluck('name', 'id')
             ->toArray();
         foreach ($this->dupcheckOptions as $key => $label) {
@@ -38,28 +44,55 @@ class DupCheckSchemeConfigSettings extends Component
                 'schemes'  => []
             ];
         }
-        $schemeModule = \App\Models\DynamicWorkflowSchemeModule::where('scheme_id', $this->schemeId)
+        $this->schemeModuleId = DynamicWorkflowSchemeModule::where('scheme_id', $this->schemeId)
             ->where('module_id', $this->moduleId)
-            ->first();
+            ->value('id');
 
-        $existingSettings = DupcheckschemeconfigSetting::where('scheme_id', $this->schemeId)
-            ->where(function($q) use ($schemeModule) {
-                $q->where('module_id', $this->moduleId);
-                if ($schemeModule) {
-                    $q->orWhere('module_id', $schemeModule->id);
+        $existingSettings = collect([]);
+        if ($this->schemeModuleId) {
+            $existingSettings = DupcheckschemeconfigSetting::select('check_with', 'is_same', 'is_cross', 'scheme_lists')
+                ->where('scheme_id', $this->schemeId)
+                ->where('module_id', $this->schemeModuleId)
+                ->get();
+        }
+        if ($existingSettings->isEmpty()) {
+            $existingSettings = DupcheckschemeconfigSetting::select('check_with', 'is_same', 'is_cross', 'scheme_lists')
+                ->where('scheme_id', $this->schemeId)
+                ->where('module_id', $this->moduleId)
+                ->get();
+        }
+        if ($existingSettings->isEmpty()) {
+            $existingSettings = DupcheckschemeconfigSetting::select('check_with', 'is_same', 'is_cross', 'scheme_lists')
+                ->where('scheme_id', $this->schemeId)
+                ->whereNull('module_id')
+                ->get();
+        }
+
+        if ($existingSettings->isNotEmpty()) {
+            $this->already = true;
+            foreach ($existingSettings as $setting) {
+                if (isset($this->config[$setting->check_with])) {
+                    $schemes = $setting->scheme_lists;
+                    if (is_string($schemes)) {
+                        $schemes = json_decode($schemes, true) ?: [];
+                    } elseif (!is_array($schemes)) {
+                        $schemes = [];
+                    }
+
+                    $this->config[$setting->check_with] = [
+                        'selected' => true,
+                        'issame'  => ($setting->is_same && $setting->is_same !== 'no' && $setting->is_same !== '0') ? 'yes' : 'no',
+                        'iscross'  => ($setting->is_cross && $setting->is_cross !== 'no' && $setting->is_cross !== '0') ? 'yes' : 'no',
+                        'schemes'  => $schemes
+                    ];
                 }
-            })
-            ->get();
-        foreach ($existingSettings as $setting) {
-            if (isset($this->config[$setting->check_with])) {
-                $this->config[$setting->check_with] = [
-                    'selected' => true,
-                    'issame'  => $setting->is_same ? 'yes' : 'no',
-                    'iscross'  => $setting->is_cross ? 'yes' : 'no',
-                    'schemes'  => $setting->scheme_lists ?? []
-                ];
             }
         }
+    }
+
+    public function enableEditing()
+    {
+        $this->isEdit = true;
     }
 
     public function save()
@@ -79,24 +112,59 @@ class DupCheckSchemeConfigSettings extends Component
 
         DB::beginTransaction();
         try {
-            DupcheckschemeconfigSetting::where('scheme_id', $this->schemeId)
-                ->where('module_id', $this->moduleId)
-                ->delete();
+            /* OLD CODE PRESERVED FOR BACKWARD COMPATIBILITY:
+            if (!$this->schemeModuleId) {
+                $this->schemeModuleId = DynamicWorkflowSchemeModule::where('scheme_id', $this->schemeId)
+                    ->where('module_id', $this->moduleId)
+                    ->value('id');
+            }
+            $targetModuleId = $this->schemeModuleId ?: $this->moduleId;
+            */
 
-            foreach ($this->config as $optionName => $data) {
-                if ($data['selected']) {
-                    $setting = new DupcheckschemeconfigSetting();
-                    $setting->scheme_id = $this->schemeId;
-                    $setting->module_id = $this->moduleId;
-                    $setting->check_with = $optionName;
-                    $setting->is_same = $data['issame'] === 'yes' ? true : false;
-                    $setting->is_cross = $data['iscross'] === 'yes' ? true : false;
-                    $setting->scheme_lists = ($data['iscross'] === 'yes') ? $data['schemes'] : null;
-                    $setting->save();
+            // REQUIREMENT: Enforce SchemeModuleID is resolved
+            if (!$this->schemeModuleId) {
+                $schemeModule = DynamicWorkflowSchemeModule::firstOrCreate(
+                    [
+                        'scheme_id' => $this->schemeId,
+                        'module_id' => $this->moduleId,
+                    ]
+                );
+                $this->schemeModuleId = $schemeModule->id;
+            }
+
+            $targetModuleId = $this->schemeModuleId;
+
+            if ($targetModuleId) {
+                DupcheckschemeconfigSetting::where('scheme_id', $this->schemeId)
+                    ->where(function ($q) use ($targetModuleId) {
+                        $q->where('module_id', $targetModuleId)
+                          ->orWhere('module_id', $this->moduleId);
+                    })
+                    ->delete();
+
+                $insertData = [];
+                foreach ($this->config as $optionName => $item) {
+                    if ($item['selected']) {
+                        $insertData[] = [
+                            'scheme_id'    => $this->schemeId,
+                            'module_id'    => $targetModuleId,
+                            'check_with'   => $optionName,
+                            'is_same'      => $item['issame'] === 'yes',
+                            'is_cross'     => $item['iscross'] === 'yes',
+                            'scheme_lists' => ($item['iscross'] === 'yes') ? json_encode($item['schemes']) : null,
+                            'created_at'   => now(),
+                            'updated_at'   => now(),
+                        ];
+                    }
+                }
+
+                if (!empty($insertData)) {
+                    DupcheckschemeconfigSetting::insert($insertData);
                 }
             }
 
             DB::commit();
+            $this->already = true;
             $this->dispatch('toastr', [
                 'type' => 'success',
                 'message' => 'Config saved successfully!'

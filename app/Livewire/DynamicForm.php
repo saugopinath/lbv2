@@ -388,7 +388,7 @@ class DynamicForm extends Component
                     data_get($this->formData, $fieldName),
                     $this->formData
                 );
-                
+
                 $sectionName = null;
                 if (!empty($field['section_level_id']) && isset($sectionNames[$field['section_level_id']])) {
                     $sectionName = $sectionNames[$field['section_level_id']];
@@ -879,11 +879,11 @@ class DynamicForm extends Component
         foreach ($json['tabs'] ?? [] as $tab) {
             foreach ($tab['fields'] ?? [] as $field) {
                 if (empty($field['field_name'])) continue;
-                
+
                 $fieldName = $field['field_name'];
-                
+
                 if (
-                    ($field['field_type'] === 'checkbox' && !empty($field['is_multiple'])) || 
+                    ($field['field_type'] === 'checkbox' && !empty($field['is_multiple'])) ||
                     ($field['field_type'] === 'select' && !empty($field['is_multiple']))
                 ) {
                     if (!isset($this->formData[$fieldName])) {
@@ -896,6 +896,12 @@ class DynamicForm extends Component
 
     public function mount($schemeId = null, $schemeName = null, $saveNext = null, $applicationId = null, $beneficiaryId = null, $form_preview = null, $grievanceId = null, $moduleCode = null)
     {
+        if ($moduleCode && $schemeId) {
+            if (!WorkFlowPermissionHelper::canAccessModule($moduleCode, (int) $schemeId)) {
+                abort(403, 'You are not authorized to access this module for the selected scheme.');
+            }
+        }
+
         $handler = app(DynamicFormHandlerInterface::class);
         if (!$handler->authorizeEntry((int) $schemeId)) {
             abort(403, 'You are not authorized to create entry or for any application type entry.');
@@ -945,6 +951,7 @@ class DynamicForm extends Component
 
         $this->maxDate = Carbon::now()->format('Y-m-d');
         $this->minDate = Carbon::now()->subYears(2)->format('Y-m-d');
+        /* OLD CODE PRESERVED FOR BACKWARD COMPATIBILITY:
         $ageConfig = AgeManagements::select('min_age', 'max_age')->where('scheme_id', $schemeId)->first();
         if ($ageConfig) {
             if ($ageConfig['max_age']) {
@@ -952,6 +959,33 @@ class DynamicForm extends Component
             }
             if ($ageConfig['min_age']) {
                 $this->maxDOB = now()->subYears($ageConfig['min_age'])->format('Y-m-d');
+            }
+        }
+        */
+
+        $ageConfig = AgeManagements::select('min_age', 'max_age', 'is_special', 'special_case')->where('scheme_id', $schemeId)->first();
+        if ($ageConfig) {
+            $effectiveMinAge = $ageConfig['min_age'] ?? null;
+            $effectiveMaxAge = $ageConfig['max_age'] ?? null;
+
+            // If special cases are configured, determine the widest allowed age bounds for the DOB picker
+            if (!empty($ageConfig['is_special']) && !empty($ageConfig['special_case'])) {
+                $specialCases = is_array($ageConfig['special_case']) ? $ageConfig['special_case'] : json_decode($ageConfig['special_case'], true);
+                foreach ((array) $specialCases as $sc) {
+                    if (isset($sc['min']) && is_numeric($sc['min'])) {
+                        $effectiveMinAge = is_null($effectiveMinAge) ? (int)$sc['min'] : min((int)$effectiveMinAge, (int)$sc['min']);
+                    }
+                    if (isset($sc['max']) && is_numeric($sc['max'])) {
+                        $effectiveMaxAge = is_null($effectiveMaxAge) ? (int)$sc['max'] : max((int)$effectiveMaxAge, (int)$sc['max']);
+                    }
+                }
+            }
+
+            if ($effectiveMaxAge) {
+                $this->minDOB = now()->subYears($effectiveMaxAge)->format('Y-m-d');
+            }
+            if ($effectiveMinAge) {
+                $this->maxDOB = now()->subYears($effectiveMinAge)->format('Y-m-d');
             }
         }
         if ($grievanceId) {

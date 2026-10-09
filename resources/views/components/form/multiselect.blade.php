@@ -1,12 +1,16 @@
 @props([
     'label' => '',
+    'placeholder' => null,
     'model',
     'options' => [],
     'required' => false,
     'allowCustom' => false,
+    'disabled' => false,
+    'labelClass' => null,
 ])
 
 <div class="relative" x-data="{
+    disabled: {{ $disabled ? 'true' : 'false' }},
     open: false,
     search: '',
     selected: $wire.entangle('{{ $attributes->wire('model')->value() }}').live || [],
@@ -28,6 +32,7 @@
         return this.currentSelected.includes(this.getValue(item));
     },
     toggle(item) {
+        if (this.disabled) return;
         let value = this.getValue(item);
         let list = [...this.currentSelected];
 
@@ -37,20 +42,16 @@
             list.push(value);
             this.selected = list;
         }
-        {{-- this.isSelected(item) ?
-            this.selected = this.selected.filter(v => v !== value) :
-            this.selected.push(value); --}}
     },
     get filteredOptions() {
         if (this.search === '') return this.options;
         return this.options.filter(i => String(this.getLabel(i)).toLowerCase().includes(this.search.toLowerCase()));
     },
     addCustom() {
-        if (!{{ $allowCustom ? 'true' : 'false' }}) return;
+        if (this.disabled || !{{ $allowCustom ? 'true' : 'false' }}) return;
         let val = this.search.trim();
         if (val !== '' && !this.currentSelected.includes(val)) {
             this.selected = [...this.currentSelected, val];
-            {{-- this.selected.push(val); --}}
             if (!this.options.some(i => this.getValue(i) === val)) {
                 this.options.push({ value: val, label: val });
             }
@@ -61,7 +62,7 @@
 
     {{-- Label --}}
     @if ($label)
-        <label class="font-semibold mb-1 block text-sm">
+        <label class="{{ $labelClass ?? 'font-semibold mb-1 block text-sm' }}">
             {{ $label }}
             @if ($required)
                 <span class="text-red-600">*</span>
@@ -70,11 +71,12 @@
     @endif
 
     {{-- Selected box --}}
-    <div @click="open = !open" class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-sm rounded-lg block w-full bg-white cursor-pointer dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-400 dark:hover:border-blue-400 dark:focus:border-green-400 dark:focus:ring-green-400">
+    <div @click="if (!disabled) open = !open" 
+         :class="disabled ? 'bg-gray-100 cursor-not-allowed opacity-75 border border-gray-300 outline-none text-gray-900 text-sm rounded-lg block w-full' : 'border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-sm rounded-lg block w-full bg-white cursor-pointer dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-400 dark:hover:border-blue-400 dark:focus:border-green-400 dark:focus:ring-green-400'">
 
         <div class="px-2.5 py-2 max-h-36 overflow-y-auto min-h-[42px] custom-scrollbar">
             <template x-if="!selected || selected.length === 0">
-                <span class="text-gray-400">Select {{ $label ? strtolower($label) : 'options' }}</span>
+                <span class="text-gray-400">{{ $placeholder ?? ('Select ' . ($label ? strtolower($label) : 'options')) }}</span>
             </template>
 
             <div class="flex flex-wrap gap-2">
@@ -84,7 +86,7 @@
                                 options.find(o => getValue(o) === value)?.label ?? value
                             "></span>
 
-                        <button @click.stop="selected.splice(index,1)" class="text-indigo-900 border-l border-indigo-200 pl-1 ml-1 hover:text-red-600 font-bold focus:outline-none" type="button">
+                        <button x-show="!disabled" @click.stop="selected.splice(index,1)" class="text-indigo-900 border-l border-indigo-200 pl-1 ml-1 hover:text-red-600 font-bold focus:outline-none" type="button">
                             &times;
                         </button>
                     </span>
@@ -95,7 +97,7 @@
 
     {{-- Dropdown --}}
     <div @click.outside="open = false" class="absolute z-50 mt-1 w-full bg-white border rounded-lg shadow-xl max-h-64 overflow-y-auto 
-         border-gray-300 outline-none text-gray-900 text-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white" style="display: none;" x-show="open" x-transition>
+         border-gray-300 outline-none text-gray-900 text-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white" style="display: none;" x-show="open && !disabled" x-transition>
 
         <div class="px-2 py-2 sticky top-0 bg-white border-b z-10">
             <input @keydown.enter.prevent="addCustom" class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500" placeholder="Search..." type="text" x-model="search">

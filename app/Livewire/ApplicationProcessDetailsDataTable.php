@@ -20,6 +20,7 @@ use Livewire\Attributes\On;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use App\Services\WorkflowService;
+use App\Models\DynamicWorkflowSchemeModule;
 
 class ApplicationProcessDetailsDataTable extends DataTableComponent
 {
@@ -35,14 +36,27 @@ class ApplicationProcessDetailsDataTable extends DataTableComponent
     public $loginDistrictCode, $loginSubdivisionCode, $loginBlockCode;
     public array $filter_condition = [];
     public $sameLevelRoleId, $nextLevelRoleId;
-    public $isFinal;
-    public function mount($schemeId = null, WorkflowService $workflowService): void
+    public $isFinal = 1;
+    public $moduleCode;
+    public $schemeModuleId;
+
+    public function mount($schemeId = null, ?WorkflowService $workflowService = null, $moduleCode = null, $isFinal = 1): void
     {
+        $workflowService = $workflowService ?? app(WorkflowService::class);
         $this->schemeId = $schemeId;
-        $this->isFinal = 1;
-        $levelRoles = $workflowService->getLevelRoles($schemeId);
+        $this->moduleCode = $moduleCode;
+        $this->isFinal = $isFinal ?? 1;
+
+        if ($this->schemeId && $this->moduleCode) {
+            $this->schemeModuleId = DynamicWorkflowSchemeModule::where('scheme_id', $this->schemeId)
+                ->where('main_module_code', $this->moduleCode)
+                ->where('is_disabled', false)
+                ->value('id');
+        }
+
+        $levelRoles = $workflowService->getLevelRoles($schemeId, null, $this->schemeModuleId, $this->moduleCode);
         if ($levelRoles) {
-            $this->sameLevelRoleId = $levelRoles->same_level_role_id;
+            $this->sameLevelRoleId = $levelRoles->rank ?? $levelRoles->same_level_role_id;
             $this->nextLevelRoleId = $levelRoles->next_level_role_id;
         }
 
@@ -115,34 +129,46 @@ class ApplicationProcessDetailsDataTable extends DataTableComponent
         $actions = [
             'exportSelected' => 'Export',
         ];
+
+        if (empty($this->schemeId)) {
+            return $actions;
+        }
+
         $workflowService = app(WorkflowService::class);
-        $data = $workflowService->getLevelRoles($this->schemeId);
-        if (
-            (WorkFlowPermissionHelper::canBulkActionAllow(1, 'verification', true, $this->schemeId) ||
-                WorkFlowPermissionHelper::canBulkActionAllow(2, 'verification', true, $this->schemeId)) && ((!$data->is_final_step && !$data->is_first_step) || ($data->is_final_step && $data->is_first_step))
-        ) {
-            $actions['bulkverify'] = $data->workflowstep->label;
-        }
+        $data = $workflowService->getLevelRoles($this->schemeId, null, $this->schemeModuleId, $this->moduleCode);
 
-        if (
-            (WorkFlowPermissionHelper::canBulkActionAllow(1, 'approver', true, $this->schemeId) ||
-                WorkFlowPermissionHelper::canBulkActionAllow(2, 'approver', true, $this->schemeId)) && $data->is_final_step
-        ) {
-            $actions['bulkapprove'] = $data->workflowstep->label;
-        }
+        if ($data) {
+            $canVerify = WorkFlowPermissionHelper::canBulkActionAllow(1, 'verification', true, $this->schemeId) ||
+                WorkFlowPermissionHelper::canBulkActionAllow(2, 'verification', true, $this->schemeId);
 
-        if (
-            (WorkFlowPermissionHelper::canBulkActionAllow(1, 'reject', true, $this->schemeId) ||
-                WorkFlowPermissionHelper::canBulkActionAllow(2, 'reject', true, $this->schemeId)) && (!$data->is_first_step || ($data->is_final_step && $data->is_first_step))
-        ) {
-            $actions['bulkreject'] = 'Reject';
-        }
+            $canApprove = WorkFlowPermissionHelper::canBulkActionAllow(1, 'approver', true, $this->schemeId) ||
+                WorkFlowPermissionHelper::canBulkActionAllow(2, 'approver', true, $this->schemeId);
 
-        if (
-            (WorkFlowPermissionHelper::canBulkActionAllow(1, 'revert', true, $this->schemeId) ||
-                WorkFlowPermissionHelper::canBulkActionAllow(2, 'revert', true, $this->schemeId)) && (!$data->is_first_step || ($data->is_final_step && $data->is_first_step))
-        ) {
-            $actions['bulkrevert'] = 'Revert';
+            $defaultForwardLabel = ($canApprove && !$canVerify) ? 'Approve' : 'Verify';
+            $verifyLabel = $data->workflowstep?->label ?? $defaultForwardLabel;
+            $approveLabel = $data->workflowstep?->label ?? 'Approve';
+
+            if (($canVerify || $canApprove) && ((!$data->is_final_step && !$data->is_first_step) || ($data->is_final_step && $data->is_first_step))) {
+                $actions['bulkverify'] = $verifyLabel;
+            }
+
+            if (($canApprove || $canVerify) && $data->is_final_step) {
+                $actions['bulkapprove'] = $approveLabel;
+            }
+
+            if (
+                (WorkFlowPermissionHelper::canBulkActionAllow(1, 'reject', true, $this->schemeId) ||
+                    WorkFlowPermissionHelper::canBulkActionAllow(2, 'reject', true, $this->schemeId)) && (!$data->is_first_step || ($data->is_final_step && $data->is_first_step))
+            ) {
+                $actions['bulkreject'] = 'Reject';
+            }
+
+            if (
+                (WorkFlowPermissionHelper::canBulkActionAllow(1, 'revert', true, $this->schemeId) ||
+                    WorkFlowPermissionHelper::canBulkActionAllow(2, 'revert', true, $this->schemeId)) && (!$data->is_first_step || ($data->is_final_step && $data->is_first_step))
+            ) {
+                $actions['bulkrevert'] = 'Revert';
+            }
         }
 
         return $actions;
@@ -180,8 +206,12 @@ class ApplicationProcessDetailsDataTable extends DataTableComponent
                     ?? 'N/A'),
             Column::make("Actions")
                 ->label(function ($row) {
+                    $routeParams = ['application_id' => Crypt::encryptString($row->application_id)];
+                    if (!empty($this->moduleCode)) {
+                        $routeParams['module'] = Crypt::encryptString($this->moduleCode);
+                    }
                     return view('coulmn_button.view', [
-                        'link' => route('draft-application.view', ['application_id' => Crypt::encryptString($row->application_id)]),
+                        'link' => route('draft-application.view', $routeParams),
                         'tooltip' => 'View Application',
                     ])->render();
                 })

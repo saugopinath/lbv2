@@ -1,7 +1,7 @@
 <div class="w-full space-y-6">
     @if (!$schemeData)
         <div class="max-w-3xl mx-auto bg-white border border-gray-200 rounded-xl shadow-sm p-6">
-            <livewire:scheme-dropdown-new :isFinal="true" :isAssigned="true" />
+            <livewire:scheme-dropdown-new :isFinal="true" :isAssigned="true" :module-code="$moduleCode" :enable-module-selection="empty($moduleCode)" />
         </div>
     @endif
     @if ($schemeData)
@@ -15,7 +15,7 @@
             <livewire:filter-lgd-master :button_show="1" />
         </div>
         <div class="bg-white dark:bg-gray-800 shadow-md rounded p-4 space-y-4">
-            <livewire:application-process-details-data-table :scheme-id="$schemeId"
+            <livewire:application-process-details-data-table :scheme-id="$schemeId" :module-code="$moduleCode"
                 :wire:key="'application-lists-'.$schemeId" />
             <livewire:revert-reject-modal />
         </div>
