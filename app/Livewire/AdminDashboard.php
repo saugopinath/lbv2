@@ -82,6 +82,8 @@ class AdminDashboard extends Component
     'role' => $mapping->role_id,
     'office' => $mapping->office_id,
     'office_address' => $mapping->Office->address,
+    'office_type_id' => $mapping->Office->office_type_id,
+    'office_name' => $mapping->Office->name,
     'scheme_list' => $schemeList,
 ];
 
