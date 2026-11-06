@@ -7,6 +7,7 @@ use App\Models\Subdivision;
 use Livewire\Component;
 use App\Models\District;
 use App\Models\Municipality;
+use App\Helpers\CheckAuthHelper;
 use Illuminate\Support\Facades\Crypt;
 
 class FilterLgdMaster extends Component
@@ -15,6 +16,7 @@ class FilterLgdMaster extends Component
     public $selectedDistrict, $selectedRuralurban, $selectedBlockurban, $selectedGpWard, $selectedSubdivision;
     public array $filter_condition = [];
     public $button_show;
+    public bool $selectionPage = false;
     public $visible = [
         'district_dropdown' => 0,
         'rural_urban_dropdown' => 0,
@@ -26,57 +28,144 @@ class FilterLgdMaster extends Component
         'resetChildFilters' => 'resetFilters',
     ];
 
-    public function mount($button_show = null)
-    {
-        $select_lgd = session('lgd_session');
-        $this->button_show = $button_show;
+    // public function mount($button_show = null)
+//     public function mount($button_show = null, $selectionPage = false)
+//     {
+//         $select_lgd = session('lgd_session');
+//         $this->button_show = $button_show;
+//         $this->selectionPage = (bool) $selectionPage;
 
-        $login_type =  Crypt::decryptString($select_lgd['office_type_id']);
+//         $login_type =  Crypt::decryptString($select_lgd['office_type_id']);
+//         if ($this->selectionPage) {
+//     $this->visible['rural_urban_dropdown'] = 1;
+//     $this->visible['district_dropdown'] = 1;
+//     $this->districts = District::all();
 
-        if (!empty($select_lgd['district_id'])) {
-            $this->filter_condition['district_id'] = Crypt::decryptString($select_lgd['district_id']);
-        }
+//     return;
+// }
 
-        if (!empty($select_lgd['block_id'])) {
-            $this->filter_condition['block_id'] = Crypt::decryptString($select_lgd['block_id']);
-        }
+//         if (!empty($select_lgd['district_id'])) {
+//             $this->filter_condition['district_id'] = Crypt::decryptString($select_lgd['district_id']);
+//         }
 
-        if (!empty($select_lgd['subdivision_id'])) {
-            $this->filter_condition['subdivision_id'] = Crypt::decryptString($select_lgd['subdivision_id']);
-        }
+//         if (!empty($select_lgd['block_id'])) {
+//             $this->filter_condition['block_id'] = Crypt::decryptString($select_lgd['block_id']);
+//         }
 
-        if ($login_type === '151') {
+//         if (!empty($select_lgd['subdivision_id'])) {
+//             $this->filter_condition['subdivision_id'] = Crypt::decryptString($select_lgd['subdivision_id']);
+//         }
+
+//         if ($login_type === '151') {
+//             $this->visible['district_dropdown'] = 1;
+//             $this->visible['rural_urban_dropdown'] = 1;
+//             $this->visible['subdivision_dropdown'] = 0;
+//             $this->visible['block_dropdown'] = 1;
+//             $this->visible['gp_ward_dropdown'] = 1;
+//             $this->districts = District::all();
+//         }
+//         if ($login_type === '152') {
+//             $this->visible['rural_urban_dropdown'] = 1;
+//             $this->visible['subdivision_dropdown'] = 0;
+//             $this->visible['block_dropdown'] = 1;
+//             $this->visible['gp_ward_dropdown'] = 1;
+//             $this->selectedDistrict = $this->filter_condition['district_id'];
+//         }
+//         if ($login_type === '153') {
+//             $this->visible['gp_ward_dropdown'] = 1;
+//             $this->selectedRuralurban = 2;
+//             $this->selectedBlockurban = $this->filter_condition['block_id'];
+//             $this->loadGpOrWard();
+//         }
+//         if ($login_type === '154') {
+//             $this->visible['subdivision_dropdown'] = 0;
+//             $this->visible['block_dropdown'] = 1;
+//             $this->visible['gp_ward_dropdown'] = 1;
+//             $this->selectedDistrict = $this->filter_condition['district_id'];
+//             $this->selectedRuralurban = 1;
+//             $this->selectedSubdivision = $this->filter_condition['subdivision_id'];
+//             $this->loadDistrictSubdivisions();
+//             $this->loadMunicipalities();
+//         }
+//     }
+public function mount($button_show = null, $selectionPage = false)
+{
+    $select_lgd = session('lgd_session');
+    $this->button_show = $button_show;
+    $this->selectionPage = (bool) $selectionPage;
+
+    $login_type = Crypt::decryptString($select_lgd['office_type_id']);
+
+    if (!empty($select_lgd['district_id'])) {
+        $this->filter_condition['district_id'] = Crypt::decryptString($select_lgd['district_id']);
+    }
+
+    if (!empty($select_lgd['block_id'])) {
+        $this->filter_condition['block_id'] = Crypt::decryptString($select_lgd['block_id']);
+    }
+
+    if (!empty($select_lgd['subdivision_id'])) {
+        $this->filter_condition['subdivision_id'] = Crypt::decryptString($select_lgd['subdivision_id']);
+    }
+
+    if ($this->selectionPage) {
+
+        if (CheckAuthHelper::isSuperAdmin() || CheckAuthHelper::isCommonHOD()) {
             $this->visible['district_dropdown'] = 1;
             $this->visible['rural_urban_dropdown'] = 1;
-            $this->visible['subdivision_dropdown'] = 0;
-            $this->visible['block_dropdown'] = 1;
-            $this->visible['gp_ward_dropdown'] = 1;
             $this->districts = District::all();
-        }
-        if ($login_type === '152') {
+
+        } elseif (CheckAuthHelper::isCommonApprover()) {
             $this->visible['rural_urban_dropdown'] = 1;
-            $this->visible['subdivision_dropdown'] = 0;
-            $this->visible['block_dropdown'] = 1;
-            $this->visible['gp_ward_dropdown'] = 1;
-            $this->selectedDistrict = $this->filter_condition['district_id'];
-        }
-        if ($login_type === '153') {
+
+        } elseif (CheckAuthHelper::isCommmonVerifier()) {
             $this->visible['gp_ward_dropdown'] = 1;
             $this->selectedRuralurban = 2;
-            $this->selectedBlockurban = $this->filter_condition['block_id'];
-            $this->loadGpOrWard();
+            $this->selectedBlockurban = $this->filter_condition['block_id'] ?? null;
+
+            if ($this->selectedBlockurban) {
+                $this->loadGpOrWard();
+            }
         }
-        if ($login_type === '154') {
-            $this->visible['subdivision_dropdown'] = 0;
-            $this->visible['block_dropdown'] = 1;
-            $this->visible['gp_ward_dropdown'] = 1;
-            $this->selectedDistrict = $this->filter_condition['district_id'];
-            $this->selectedRuralurban = 1;
-            $this->selectedSubdivision = $this->filter_condition['subdivision_id'];
-            $this->loadDistrictSubdivisions();
-            $this->loadMunicipalities();
-        }
+
+        return;
     }
+
+    if ($login_type === '151') {
+        $this->visible['district_dropdown'] = 1;
+        $this->visible['rural_urban_dropdown'] = 1;
+        $this->visible['subdivision_dropdown'] = 0;
+        $this->visible['block_dropdown'] = 1;
+        $this->visible['gp_ward_dropdown'] = 1;
+        $this->districts = District::all();
+    }
+
+    if ($login_type === '152') {
+        $this->visible['rural_urban_dropdown'] = 1;
+        $this->visible['subdivision_dropdown'] = 0;
+        $this->visible['block_dropdown'] = 1;
+        $this->visible['gp_ward_dropdown'] = 1;
+        $this->selectedDistrict = $this->filter_condition['district_id'];
+    }
+
+    if ($login_type === '153') {
+        $this->visible['gp_ward_dropdown'] = 1;
+        $this->selectedRuralurban = 2;
+        $this->selectedBlockurban = $this->filter_condition['block_id'];
+        $this->loadGpOrWard();
+    }
+
+    if ($login_type === '154') {
+        $this->visible['subdivision_dropdown'] = 0;
+        $this->visible['block_dropdown'] = 1;
+        $this->visible['gp_ward_dropdown'] = 1;
+        $this->selectedDistrict = $this->filter_condition['district_id'];
+        $this->selectedRuralurban = 1;
+        $this->selectedSubdivision = $this->filter_condition['subdivision_id'];
+        $this->loadDistrictSubdivisions();
+        $this->loadMunicipalities();
+    }
+}
     public function loadDistrictSubdivisions()
     {
         if ($this->selectedDistrict && $this->selectedRuralurban == 1) {
@@ -147,6 +236,12 @@ class FilterLgdMaster extends Component
         $this->blocks = [];
         $this->urbanbodys = [];
         $this->subdivisions = [];
+        if ($this->selectionPage) {
+    $this->visible['subdivision_dropdown'] = 0;
+    $this->visible['block_dropdown'] = 0;
+    $this->visible['gp_ward_dropdown'] = 0;
+    return;
+}
         if ($this->selectedRuralurban == 1) {
             $this->visible['subdivision_dropdown'] = 1;
             $this->loadDistrictSubdivisions();
@@ -277,16 +372,16 @@ class FilterLgdMaster extends Component
     }
 
 
-    public function applyFilters()
-    {
-        $this->dispatch('filtersApplied', [
-            'district_id' => $this->selectedDistrict,
-            'rural_urban' => $this->selectedRuralurban,
-            'subdivision_id' => $this->selectedSubdivision,
-            'blockurban' => $this->selectedBlockurban,
-            'gp_ward' => $this->selectedGpWard,
-        ]);
-    }
+   public function applyFilters()
+{
+    $this->dispatch('filtersApplied', filters: [
+        'district_id' => $this->selectedDistrict,
+        'rural_urban' => $this->selectedRuralurban,
+        'subdivision_id' => $this->selectedSubdivision,
+        'blockurban' => $this->selectedBlockurban,
+        'gp_ward' => $this->selectedGpWard,
+    ]);
+}
 
     public function render()
     {

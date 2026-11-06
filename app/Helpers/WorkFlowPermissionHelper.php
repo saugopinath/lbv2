@@ -70,12 +70,12 @@ class WorkFlowPermissionHelper
         return $hasPerm;
     }
 
-    public static function getUserId(): ?int
-    {
-        return session('lgd_session')
-            ? (int) Crypt::decryptString(session('lgd_session.user_id'))
-            : null;
-    }
+   
+public static function getUserId(): ?int
+{
+    return Auth::id();
+}
+
 
     private static function getUserSchemes(): array
     {

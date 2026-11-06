@@ -20,6 +20,9 @@ class BeneficiaryTable extends DataTableComponent
     public string $reportType;
 
     public string $search = '';
+    public string $searchType = '';
+public string $searchValue = '';
+    
 
     public $district_id;
 
@@ -47,10 +50,21 @@ class BeneficiaryTable extends DataTableComponent
 
     public $schemeId;
 
-    public function mount(string $reportType = '', $schemeName = null, $schemeId = null): void
+    public function mount(string $reportType = '', $schemeName = null, $schemeId = null, string $searchType = '', string $searchValue = ''): void
     {
-        $this->schemeId = $schemeId;
+       if (is_string($schemeId)) {
+    $decodedScheme = json_decode($schemeId, true);
+    if (json_last_error() === JSON_ERROR_NONE && is_array($decodedScheme)) {
+        $schemeId = $decodedScheme['id'] ?? null;
+    }
+} elseif (is_array($schemeId) || is_object($schemeId)) {
+    $schemeId = data_get($schemeId, 'id');
+}
+
+$this->schemeId = is_numeric($schemeId) ? (int) $schemeId : null;
         $this->reportType = $reportType;
+        $this->searchType = $searchType;
+$this->searchValue = $searchValue;
         $this->relationFather = Codemaster::getIdByCode(131);
 
         // dd($this->relationFather);
@@ -85,7 +99,7 @@ class BeneficiaryTable extends DataTableComponent
     {
         $this->setPrimaryKey('sourceable_id')
             ->setPaginationEnabled()
-            ->setPerPageAccepted([5, 10])
+            ->setPerPageAccepted([5, 10,15])
             ->setPerPage($this->perPage)
             ->setPerPageVisibilityEnabled()
             ->setSearchdisabled()
@@ -277,7 +291,46 @@ class BeneficiaryTable extends DataTableComponent
                 $this->sub_div ?: null
             );
         }
+       $searchValue = trim($this->searchValue);
 
+if ($searchValue !== '') {
+    switch ($this->searchType) {
+        case 'name':
+            $query->where(
+                'beneficiary_name',
+                'ILIKE',
+                '%' . $searchValue . '%'
+            );
+            break;
+
+        case 'mobile':
+            $query->whereRaw(
+                "other_details->>'mobile_no' ILIKE ?",
+                ['%' . $searchValue . '%']
+            );
+            break;
+
+        case 'aadhaar':
+            $aadhaarNumber = preg_replace('/\D/', '', $searchValue);
+
+            if ($aadhaarNumber !== '') {
+                $query->whereHas('aadhaar', function ($aadhaarQuery) use ($aadhaarNumber) {
+                    $aadhaarQuery->where('aadhaar_hash', md5($aadhaarNumber));
+                });
+            }
+            break;
+
+        case 'bank':
+            $query->whereHas('bank', function ($bankQuery) use ($searchValue) {
+                $bankQuery->where(
+                    'bankaccountnumber',
+                    'ILIKE',
+                    '%' . $searchValue . '%'
+                );
+            });
+            break;
+    }
+}
         $this->dispatch('hideLoader');
 
         return $query;
