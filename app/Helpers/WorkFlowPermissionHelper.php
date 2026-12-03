@@ -323,12 +323,12 @@ class WorkFlowPermissionHelper
 
     public static function canUpdateIncomplete($schemeId = null): bool
     {
-        return self::hasPermission('update incomplete', $schemeId);
+        return self::hasPermission('update incomplete', $schemeId) || self::hasPermission('view verifier incomplete', $schemeId);
     }
 
     public static function canRevertIncomplete($schemeId = null): bool
     {
-        return self::hasPermission('revert incomplete', $schemeId);
+        return self::hasPermission('revert incomplete', $schemeId) || self::hasPermission('view verifier incomplete', $schemeId);
     }
 
     public static function canViewOffices($schemeId = null): bool

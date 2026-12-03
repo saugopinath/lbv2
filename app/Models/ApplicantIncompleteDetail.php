@@ -9,6 +9,7 @@ class ApplicantIncompleteDetail extends Model implements Auditable
 {
     use \OwenIt\Auditing\Auditable;
     protected $table = 'applicant_incomplete_details';
+    public $dupAction = null;
     protected $fillable = [
         'application_id',
         'beneficiary_id',
@@ -77,6 +78,12 @@ class ApplicantIncompleteDetail extends Model implements Auditable
         return $this->hasOne(BenPaymentDetails::class, 'ben_id', 'beneficiary_id');
     }
 
+    public function allIssues()
+    {
+        return $this->hasMany(ApplicantIncompleteDetail::class, 'application_id', 'application_id')
+            ->whereIn('is_active', [0, 1]);
+    }
+
     public function scopeApplicationWise($query, $schemeId = null)
     {
         if ($schemeId) {
@@ -87,20 +94,24 @@ class ApplicantIncompleteDetail extends Model implements Auditable
             ->selectRaw('MIN(id) as id, application_id')
             ->groupBy('application_id')
             ->with([
-                'personaldetails',
-                'contactdetails.district',
-                'contactdetails.block',
-                'contactdetails.panchayat',
-                'contactdetails.ward',
+                'personaldetails:application_id,beneficiary_id,scheme_id,beneficiary_name,ben_father_name,created_by_dist_code,created_by_local_body_code',
+                'contactdetails:application_id,mobile_no,district_id,blockurban,gpward',
+                'allIssues' => fn ($q) => $q->select(['id', 'application_id', 'incomplete_type', 'is_active'])->with('incompleteType:id,code,name'),
             ])
             ->orderBy('application_id', 'asc');
     }
+
     public function getIncompleteTypesNamesAttribute()
     {
-        return ApplicantIncompleteDetail::where('application_id', $this->application_id)
-            ->whereIn('is_active', [0, 1])
-            ->with('incompleteType')
-            ->get()
+        $issues = $this->relationLoaded('allIssues')
+            ? $this->allIssues
+            : ApplicantIncompleteDetail::where('application_id', $this->application_id)
+                ->whereIn('is_active', [0, 1])
+                ->with('incompleteType:id,code,name')
+                ->select(['id', 'application_id', 'incomplete_type', 'is_active'])
+                ->get();
+
+        return $issues
             ->pluck('incompleteType.name')
             ->filter()
             ->values()

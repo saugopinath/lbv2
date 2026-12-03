@@ -2,32 +2,33 @@
 
 namespace App\Helpers;
 
-use App\Models\BeneficiaryAadhaar;
+use App\Contracts\AadhaarEncryptionServiceInterface;
 use App\Models\ApplicantIncompleteDetail;
+use App\Models\BeneficiaryAadhaar;
 use App\Models\BeneficiaryBankDetail;
 use App\Models\BeneficiaryPersonalDetail;
 
 class CheckDupHelper
 {
-    public static function checkDuplicate(string $type, string $value, string $incompleteType, string $schemeId)
+    public static function checkDuplicate(string $type, string $value, $incompleteType, $schemeId, ?int $excludeApplicationId = null)
     {
-        if (!$value) {
+        if (empty($value)) {
             return true;
         }
 
         if ($type === 'aadhaar') {
-            $aadhaar = md5($value);
+            $encryptedAadhaar = app(AadhaarEncryptionServiceInterface::class)->generateEncryptedAadhaar($value);
 
-            $existsInCommonList = BeneficiaryAadhaar::where('encoded_aadhaar', $aadhaar)
+            $existsInCommonList = BeneficiaryAadhaar::where('aadhaar_token', $encryptedAadhaar)
+                ->when($excludeApplicationId, fn($q) => $q->where('application_id', '!=', $excludeApplicationId))
                 ->whereRelation('personal', 'scheme_id', $schemeId)
                 ->whereRelation('personal', 'is_final', 1)
                 ->whereRelation('personal', 'next_level_role_id', '!=', -100)
                 ->exists();
 
-            $existsInIncomplete = ApplicantIncompleteDetail::whereJsonContains('new_value->aadhaar_no', $value)
-                ->whereHas('incompleteType', function ($q) use ($incompleteType) {
-                    $q->where('table_column', 'LIKE', "%{$incompleteType}%");
-                })
+            $existsInIncomplete = ApplicantIncompleteDetail::where('incomplete_type', $incompleteType)
+                ->when($excludeApplicationId, fn($q) => $q->where('application_id', '!=', $excludeApplicationId))
+                ->whereJsonContains('new_value->aadhaar_no', $value)
                 ->exists();
 
             if ($existsInCommonList || $existsInIncomplete) {
@@ -38,18 +39,16 @@ class CheckDupHelper
         }
 
         if ($type === 'mobile') {
-
             $existsInCommonList = BeneficiaryPersonalDetail::where('other_details->mobile_no', $value)
+                ->when($excludeApplicationId, fn($q) => $q->where('application_id', '!=', $excludeApplicationId))
                 ->where('scheme_id', $schemeId)
                 ->where('is_final', 1)
                 ->where('next_level_role_id', '!=', -100)
                 ->exists();
 
-            // dd($existsInCommonList);
-            $existsInIncomplete = ApplicantIncompleteDetail::whereJsonContains('new_value->mobile_no', $value)
-                ->whereHas('incompleteType', function ($q) use ($incompleteType) {
-                    $q->where('table_column', 'LIKE', "%{$incompleteType}%");
-                })
+            $existsInIncomplete = ApplicantIncompleteDetail::where('incomplete_type', $incompleteType)
+                ->when($excludeApplicationId, fn($q) => $q->where('application_id', '!=', $excludeApplicationId))
+                ->whereJsonContains('new_value->mobile_no', $value)
                 ->exists();
 
             if ($existsInCommonList || $existsInIncomplete) {
@@ -60,17 +59,16 @@ class CheckDupHelper
         }
 
         if ($type === 'bank') {
-
             $existsInCommonList = BeneficiaryBankDetail::where('bankaccountnumber', $value)
+                ->when($excludeApplicationId, fn($q) => $q->where('application_id', '!=', $excludeApplicationId))
                 ->whereRelation('personal', 'scheme_id', $schemeId)
                 ->whereRelation('personal', 'is_final', 1)
                 ->whereRelation('personal', 'next_level_role_id', '!=', -100)
                 ->exists();
 
-            $existsInIncomplete = ApplicantIncompleteDetail::whereJsonContains('new_value->account_number', $value)
-                ->whereHas('incompleteType', function ($q) use ($incompleteType) {
-                    $q->where('table_column', 'LIKE', "%{$incompleteType}%");
-                })
+            $existsInIncomplete = ApplicantIncompleteDetail::where('incomplete_type', $incompleteType)
+                ->when($excludeApplicationId, fn($q) => $q->where('application_id', '!=', $excludeApplicationId))
+                ->whereJsonContains('new_value->bank_account_number', $value)
                 ->exists();
 
             if ($existsInCommonList || $existsInIncomplete) {
@@ -83,13 +81,13 @@ class CheckDupHelper
         return "Invalid check type!";
     }
 
-    public static function checkBankMobileDuplicate(string $type, string $value, $schemeId)
+    public static function checkBankMobileDuplicate(string $type, string $value, $schemeId, ?int $excludeApplicationId = null)
     {
         $errors = [];
 
         if ($type === 'mobile') {
-
             $existsMobile = BeneficiaryPersonalDetail::where('other_details->mobile_no', $value)
+                ->when($excludeApplicationId, fn($q) => $q->where('application_id', '!=', $excludeApplicationId))
                 ->where('scheme_id', $schemeId)
                 ->where('is_final', 1)
                 ->where('next_level_role_id', '!=', -100)
@@ -101,8 +99,8 @@ class CheckDupHelper
         }
 
         if ($type === 'bank') {
-
             $existsBank = BeneficiaryBankDetail::where('bankaccountnumber', $value)
+                ->when($excludeApplicationId, fn($q) => $q->where('application_id', '!=', $excludeApplicationId))
                 ->whereHas('personal', function ($q) use ($schemeId) {
                     $q->where('scheme_id', $schemeId)
                         ->where('is_final', 1)
