@@ -10,6 +10,7 @@ use App\Models\AcceptRejectInfo;
 use App\Models\ApplicantIncompleteDetail;
 use App\Models\BeneficiaryTemEnclosure;
 use App\Models\Codemaster;
+use App\Models\Ifsccodemaster;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -78,6 +79,8 @@ class IncompleteTypePage extends Component
 
         // Eager-load relations with required columns only for high performance
         $this->page = ApplicantIncompleteDetail::where('application_id', $this->id)
+            ->where('scheme_id', $this->schemeId)
+            ->whereIn('is_active', [0, 1])
             ->with([
                 'incompleteType:id,code,name,short_name',
                 'personaldetails:application_id,beneficiary_id,scheme_id,beneficiary_name,ben_father_name',
@@ -163,6 +166,11 @@ class IncompleteTypePage extends Component
 
     public function approve()
     {
+        if (!WorkFlowPermissionHelper::canApproverIncomplete($this->schemeId)) {
+            session()->flash('error', 'Oops! You do not have permission to approve incomplete details.');
+            return redirect()->route('dashboard');
+        }
+
         try {
             DB::beginTransaction();
 
@@ -189,6 +197,7 @@ class IncompleteTypePage extends Component
                 'parent_id' => $previousId,
             ]);
 
+            $bankUpdated = false;
             foreach ($this->page as $item) {
                 $typeId = (string) ($item->incomplete_type ?? '');
                 if (!$typeId) {
@@ -196,21 +205,25 @@ class IncompleteTypePage extends Component
                 }
 
                 // Update incomplete item lifecycle status: next_level_request_id = 2 (Finalized), is_active = -1
-                if ($item->is_active == 1) {
+                if (in_array((int) $item->is_active, [0, 1], true)) {
                     $item->update([
                         'next_level_request_id' => 2,
                         'request_id' => $request->id,
                         'is_active' => -1,
                     ]);
-                } elseif ($item->is_active == 0) {
-                    $item->update([
-                        'next_level_request_id' => 2,
-                        'request_id' => $request->id,
-                    ]);
+                }
+
+                $isBankIssue = in_array($typeId, ['145', '146', '1411', '1412', '1413']);
+                if ($isBankIssue && $bankUpdated) {
+                    continue;
                 }
 
                 // Update permanent beneficiary tables
                 $this->updateOriginalTable($item);
+
+                if ($isBankIssue) {
+                    $bankUpdated = true;
+                }
             }
 
             DB::commit();
@@ -272,6 +285,13 @@ class IncompleteTypePage extends Component
                         'other_details->mobile_no' => $newMobile,
                         'updated_at' => now(),
                     ]);
+
+                    if ($beneficiary->contact) {
+                        $beneficiary->contact()->update([
+                            'mobile_no' => $newMobile,
+                            'updated_at' => now(),
+                        ]);
+                    }
                 }
                 break;
 
@@ -295,13 +315,25 @@ class IncompleteTypePage extends Component
     protected function updateBankAndPaymentDetails($beneficiary, $bankAction, ?string $newAcc, ?string $newIfsc): void
     {
         if (in_array((int) $bankAction, [2, 3]) && !empty($newAcc) && !empty($newIfsc)) {
+            $ifscRecord = Ifsccodemaster::with('bank')
+                ->where('code', $newIfsc)
+                ->where('is_active', 1)
+                ->first() ?? Ifsccodemaster::with('bank')->where('code', $newIfsc)->first();
+
+            $bankUpdateData = [
+                'bankaccountnumber' => $newAcc,
+                'ifscode' => $newIfsc,
+                'updated_at' => now(),
+            ];
+
+            if ($ifscRecord) {
+                $bankUpdateData['bankname'] = $ifscRecord->bank->name ?? null;
+                $bankUpdateData['bank_branch_name'] = $ifscRecord->branch ?? null;
+            }
+
             $beneficiary->banks()->updateOrCreate(
                 ['application_id' => $this->id],
-                [
-                    'bankaccountnumber' => $newAcc,
-                    'ifscode' => $newIfsc,
-                    'updated_at' => now(),
-                ]
+                $bankUpdateData
             );
 
             // Migrate bank passbook enclosure (111) to permanent documents
@@ -368,6 +400,11 @@ class IncompleteTypePage extends Component
     }
     public function revert()
     {
+        if (!WorkFlowPermissionHelper::canApproverIncomplete($this->schemeId)) {
+            session()->flash('error', 'Oops! You do not have permission to revert incomplete details.');
+            return redirect()->route('dashboard');
+        }
+
         DB::beginTransaction();
 
         try {

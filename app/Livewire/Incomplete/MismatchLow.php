@@ -12,6 +12,7 @@ class MismatchLow extends Component
 {
     public $ifscode, $bankname, $bankbranchname, $bank_account_number, $old, $dupAction = null, $item, $bank_action = '', $confirmbankaccountnumber;
     public $schemeId;
+    public $stage = null;
     protected $listeners = [
         'dup-bank-action-changed' => 'setDupAction'
     ];
@@ -32,11 +33,12 @@ class MismatchLow extends Component
         }
     }
 
-    public function mount($item, $dupAction = null, $schemeId = null)
+    public function mount($item, $dupAction = null, $schemeId = null, $stage = null)
     {
         $this->item = $item;
         $this->schemeId = $schemeId;
         $this->dupAction = $dupAction;
+        $this->stage = $stage;
         // dd($this->dupAction);
 // dd($this->dupAction);
         $old_value = $item->old_value ?? [];

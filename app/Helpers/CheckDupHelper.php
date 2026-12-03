@@ -26,7 +26,9 @@ class CheckDupHelper
                 ->whereRelation('personal', 'next_level_role_id', '!=', -100)
                 ->exists();
 
-            $existsInIncomplete = ApplicantIncompleteDetail::where('incomplete_type', $incompleteType)
+            $existsInIncomplete = ApplicantIncompleteDetail::where('scheme_id', $schemeId)
+                ->whereIn('is_active', [0, 1])
+                ->whereIn('incomplete_type', ['141', '149', '1414'])
                 ->when($excludeApplicationId, fn($q) => $q->where('application_id', '!=', $excludeApplicationId))
                 ->whereJsonContains('new_value->aadhaar_no', $value)
                 ->exists();
@@ -46,7 +48,9 @@ class CheckDupHelper
                 ->where('next_level_role_id', '!=', -100)
                 ->exists();
 
-            $existsInIncomplete = ApplicantIncompleteDetail::where('incomplete_type', $incompleteType)
+            $existsInIncomplete = ApplicantIncompleteDetail::where('scheme_id', $schemeId)
+                ->whereIn('is_active', [0, 1])
+                ->whereIn('incomplete_type', ['142', '1410'])
                 ->when($excludeApplicationId, fn($q) => $q->where('application_id', '!=', $excludeApplicationId))
                 ->whereJsonContains('new_value->mobile_no', $value)
                 ->exists();
@@ -66,7 +70,9 @@ class CheckDupHelper
                 ->whereRelation('personal', 'next_level_role_id', '!=', -100)
                 ->exists();
 
-            $existsInIncomplete = ApplicantIncompleteDetail::where('incomplete_type', $incompleteType)
+            $existsInIncomplete = ApplicantIncompleteDetail::where('scheme_id', $schemeId)
+                ->whereIn('is_active', [0, 1])
+                ->whereIn('incomplete_type', ['145', '146', '1411', '1412', '1413'])
                 ->when($excludeApplicationId, fn($q) => $q->where('application_id', '!=', $excludeApplicationId))
                 ->whereJsonContains('new_value->bank_account_number', $value)
                 ->exists();

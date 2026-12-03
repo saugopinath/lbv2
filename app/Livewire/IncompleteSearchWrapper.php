@@ -34,6 +34,7 @@ class IncompleteSearchWrapper extends Component
     {
         $this->schemeId = $schemeId;
         $this->stage = $stage;
+        $this->revert = ($stage === 'revert') ? 'yes' : 'no';
     }
 
     public function updateGeoFilters(array $data)

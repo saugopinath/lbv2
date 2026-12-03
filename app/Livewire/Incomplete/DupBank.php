@@ -11,6 +11,7 @@ class DupBank extends Component
 {
     public $ifscode, $bankname, $bankbranchname, $bank_account_number, $old, $dupAction = null, $item, $bank_action = '', $confirmbankaccountnumber;
     public $schemeId;
+    public $stage = null;
     public function updatedIfscode()
     {
         $ifs = Ifsccodemaster::with('bank')
@@ -27,10 +28,12 @@ class DupBank extends Component
         }
     }
 
-    public function mount($item, $schemeId = null)
+    public function mount($item, $schemeId = null, $dupAction = null, $stage = null)
     {
         $this->item = $item;
         $this->schemeId = $schemeId;
+        $this->dupAction = $dupAction;
+        $this->stage = $stage;
 
         $old_value = $item->old_value ?? [];
         $new_value = $item->new_value ?? [];

@@ -143,7 +143,7 @@
                         :enclosureSource="5"
                         :key="'new-' . $appId" />
 
-                    @error('document_upload')
+                    @error('document_upload_aadhaar')
                         <span class="text-rose-600 text-xs mt-2 block">{{ $message }}</span>
                     @enderror
                 </div>

@@ -118,7 +118,8 @@ class IncompleteTypeController extends Controller
                     'bank_account_number' => $bankAccData,
                     'confirmbankaccountnumber' => $confirmAccData,
                     'ifscode' => $ifscodeData,
-                    'document_upload' => null,
+                    'document_upload_aadhaar' => null,
+                    'document_upload_bank' => null,
                 ],
                 $rules,
                 $messages
@@ -190,8 +191,8 @@ class IncompleteTypeController extends Controller
                     ->count();
 
                 if ($uploadedDocsCount < 1) {
-                    $rules['document_upload'] = 'required';
-                    $messages['document_upload.required'] = 'Please upload the required Aadhaar card document.';
+                    $rules['document_upload_aadhaar'] = 'required';
+                    $messages['document_upload_aadhaar.required'] = 'Please upload the required Aadhaar card document.';
                 }
             }
 
@@ -232,8 +233,8 @@ class IncompleteTypeController extends Controller
                         ->count();
 
                     if ($uploadedDocsCount < 1) {
-                        $rules['document_upload'] = 'required';
-                        $messages['document_upload.required'] = 'Please upload the required Bank passbook document.';
+                        $rules['document_upload_bank'] = 'required';
+                        $messages['document_upload_bank.required'] = 'Please upload the required Bank passbook document.';
                     }
                 }
             }
@@ -284,6 +285,9 @@ class IncompleteTypeController extends Controller
 
         $bankIssues = $allIssues->filter(fn($i) => in_array((string)$i->incomplete_type, ['145', '146', '1411', '1412', '1413']));
         $dupbankacc = $bankIssues->contains(fn($i) => (string)$i->incomplete_type === '1411');
+        $primaryBankIssueId = $dupbankacc
+            ? $bankIssues->first(fn($i) => (string)$i->incomplete_type === '1411')?->id
+            : $bankIssues->first()?->id;
 
         foreach ($allIssues as $item) {
             $typeCode = (string) ($item->incomplete_type ?? '');
@@ -321,11 +325,7 @@ class IncompleteTypeController extends Controller
 
                 $isActive = 1;
                 if ($bankIssues->count() > 1) {
-                    if ($typeCode === '1411') {
-                        $isActive = 1;
-                    } else {
-                        $isActive = $dupbankacc ? 0 : ($bankActionData === 1 ? 1 : 0);
-                    }
+                    $isActive = ($item->id === $primaryBankIssueId) ? 1 : 0;
                 }
 
                 $item->update([
