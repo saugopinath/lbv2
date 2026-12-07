@@ -44,6 +44,7 @@ use App\Livewire\ProcessApplication\DraftApplicationView;
 use App\Livewire\RoleOfficeTypeMappings\Create;
 use App\Livewire\RolerankManagement;
 use App\Livewire\SchemeDropdown;
+use App\Livewire\SchemePermissionSettings;
 use App\Livewire\SchemeTabFieldManager;
 use App\Livewire\UserPermission\AssignPermissionsPage;
 use App\Livewire\Users\Create as UsersCreate;
@@ -218,6 +219,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/define-workflow1', [workflowmanagementController::class, 'index'])->middleware('permission.redirect:canDefineWorkflow')->name('define-workflow1');
     Route::get('/configured-workflows', [workflowmanagementController::class, 'configuredWorkflows'])->middleware('permission.redirect:canDefineWorkflow')->name('configured-workflows');
     Route::get('/schemes', [workflowmanagementController::class, 'schemes'])->middleware('permission.redirect:canDefineWorkflow')->name('schemes');
+    Route::get('/scheme-permission-settings', SchemePermissionSettings::class)->middleware('permission.redirect:canDefineWorkflow')->name('scheme-permission-settings');
 
     Route::get('/bankUpdate', [UpdateBankDetailsController::class, 'index'])->middleware('permission.redirect:canUpdateBankDetailsPermission')->name('bankUpdate');
 

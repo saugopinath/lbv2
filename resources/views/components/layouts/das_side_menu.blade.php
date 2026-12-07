@@ -9,7 +9,7 @@
         $currentActiveMenu = 'DutyManagement';
     } elseif (request()->routeIs(['incomplete.types*'])) {
         $currentActiveMenu = 'Incomplete';
-    } elseif (request()->routeIs(['schemes*', 'master-tab*', 'define-workflow1*', 'configured-workflows*', 'scheme-capacity*'])) {
+    } elseif (request()->routeIs(['schemes*', 'master-tab*', 'define-workflow1*', 'configured-workflows*', 'scheme-capacity*', 'scheme-permission-settings*'])) {
         $currentActiveMenu = 'SchemeOnboard';
     } elseif (request()->routeIs(['role-permission-management*', 'permission-information*']) || (request()->routeIs(['role-rank-management*', 'permission*', 'user-permission*']) && !request()->routeIs('duty*'))) {
         $currentActiveMenu = 'CreatePermission';
@@ -470,6 +470,14 @@
                                         <path d="M21.446 7.06899C20.6342 5.0083 18.9917 3.36577 16.931 2.55397C15.3895 1.94668 14 3.34315 14 5V9C14 9.55229 14.4477 10 15 10H19C20.6569 10 22.0533 8.61054 21.446 7.06899Z" fill="currentColor"></path>
                                     </svg><span class="truncate" svg="truncate" x-show="sidebar">Scheme Capacity
                                         Setting</span></a>
+                            </li>
+                        @endif
+                        @if (auth()->user()->mappedRoles->contains('name', 'Super Admin') || \App\Helpers\WorkFlowPermissionHelper::canDefineWorkflow())
+                            <li>
+                                <a class="flex item-center px-2 py-1 text-left text-slate-200 rounded hover:bg-slate-700 hover:text-white {{ request()->routeIs('scheme-permission-settings*') ? 'bg-slate-700 text-white font-medium' : '' }}" href="{{ route('scheme-permission-settings') }}">
+                                    <svg class="w-5 h-5 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                                    </svg><span class="truncate" x-show="sidebar">Permission Settings</span></a>
                             </li>
                         @endif
                     </ul>
