@@ -1,23 +1,17 @@
 <?php
 
-namespace App\Livewire;
+namespace App\Livewire\Incomplete;
 
 use Livewire\Component;
-use Illuminate\Validation\Rule;
 
 class AadhaarIssueForm extends Component
 {
     public $item;
 
-
-    public function mount($item)
+    public function mount($item = null)
     {
-        dd('ok');
         $this->item = $item;
     }
-
-
-
 
     public function render()
     {

@@ -52,6 +52,30 @@ use App\Http\Controllers\DutyAssignmentRoleOfficeTypeMappingsController;
 
 require __DIR__ . '/home.php';
 
+// Testing Route for Duty Assignment
+Route::get('/test-duty/{role_id?}/{office_id?}', function ($role_id = null, $office_id = null) {
+    $role_id = $role_id ?? request('role_id');
+    $office_id = $office_id ?? request('office_id');
+
+    if ($role_id && $office_id) {
+        $user = auth()->user();
+        $office = \App\Models\OfficeMaster::with('officeType')->find($office_id);
+
+        $dutyData = [
+            'user_id'     => $user?->id,
+            'office_id'   => (int) $office_id,
+            'office_type' => \App\Helpers\DutyWorkFlowPermissionHelper::resolveOfficeType($office),
+            'role_id'     => (int) $role_id,
+            'scheme_list' => $user ? \App\Helpers\DutyWorkFlowPermissionHelper::resolveSchemeList($user, (int) $office_id, (int) $role_id) : [],
+        ];
+
+        session(['current_duty' => \Illuminate\Support\Facades\Crypt::encrypt($dutyData)]);
+    }
+
+    return response()->json(session()->all());
+})->name('test.duty');
+
+
 // Guest Routes
 Route::get('/session-expired', function () {
     return view('auth.session-expired', ['expired_at' => now()->format('h:i:s A')]);
@@ -106,6 +130,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Permissions Management
     Route::get('/permission', [PermissionController::class, 'index'])->middleware('permission.redirect:canViewPermission')->name('permission');
+
+    Route::get('/permission-information', [PermissionController::class, 'information'])->middleware('permission.redirect:canViewPermission')->name('permission-information');
 
     Route::get('/user-permission', [UserPermissionController::class, 'index'])->middleware('permission.redirect:canViewUserPermisson')->name('user-permission');
 
@@ -191,6 +217,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Route::get('/define-workflow1', [workflowmanagementController::class, 'index'])->name('define-workflow1');
     Route::get('/define-workflow1', [workflowmanagementController::class, 'index'])->middleware('permission.redirect:canDefineWorkflow')->name('define-workflow1');
     Route::get('/configured-workflows', [workflowmanagementController::class, 'configuredWorkflows'])->middleware('permission.redirect:canDefineWorkflow')->name('configured-workflows');
+    Route::get('/schemes', [workflowmanagementController::class, 'schemes'])->middleware('permission.redirect:canDefineWorkflow')->name('schemes');
 
     Route::get('/bankUpdate', [UpdateBankDetailsController::class, 'index'])->middleware('permission.redirect:canUpdateBankDetailsPermission')->name('bankUpdate');
 

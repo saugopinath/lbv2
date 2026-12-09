@@ -33,8 +33,8 @@ class BeneficiaryApprovedListSeeder extends Seeder
         try {
 
             for ($i = 0; $i < 600; $i++) {
-                // 🔹 Random Scheme
-                $schemeId = $schemes[array_rand($schemes)];
+                // Scheme 20 (Annapurna Bhandar / LB) assigned to Daspur-II and Ghatal users
+                $schemeId = 20;
 
                 // Office & User তথ্য
                 $office = OfficeMaster::where('district_id', 318)
@@ -93,8 +93,7 @@ class BeneficiaryApprovedListSeeder extends Seeder
                     'beneficiary_id' => $beneficiaryId,
                 ], [
                     'encode_key' => null,
-                    'encoded_aadhaar' => Crypt::encryptString($aadhaarNumber),
-                    'aadhaar_hash' => md5($aadhaarNumber),
+                    'aadhaar_token' => md5($aadhaarNumber),
                 ]);
                 // dd($beneficiary_aadhar);
                 $beneficiary = BeneficiaryPersonalDetail::updateOrCreate([

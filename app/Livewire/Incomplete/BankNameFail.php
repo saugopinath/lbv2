@@ -12,6 +12,7 @@ class BankNameFail extends Component
 {
     public $ifscode, $bankname, $bankbranchname, $bank_account_number, $old, $dupAction = null, $item, $bank_action = '', $confirmbankaccountnumber;
     public $schemeId;
+    public $stage = null;
     protected $listeners = [
         'dup-bank-action-changed' => 'setDupAction'
     ];
@@ -48,11 +49,12 @@ class BankNameFail extends Component
     //     $this->ifscode = $old['ifsc'] ?? '';
     //     $this->bank_account_number = $old['bank_account_number'] ?? '';
     // }
-    public function mount($item, $dupAction = null, $schemeId = null)
+    public function mount($item, $dupAction = null, $schemeId = null, $stage = null)
     {
         $this->item = $item;
         $this->schemeId = $schemeId;
         $this->dupAction = $dupAction;
+        $this->stage = $stage;
 
         $old_value = $item->old_value ?? [];
         $new_value = $item->new_value ?? [];
