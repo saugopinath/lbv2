@@ -89,7 +89,7 @@ $this->schemes = $schemesQuery->get();
     $searchValue = '';
     $hasResults = false;
 
-    if ($request->query->has('report_type') || $request->query->has('scheme')) {
+   if ($request->has('report_type') || $request->has('scheme')) {
         $validated = $request->validate([
             'report_type' => 'required|in:1,2,3,4,5,6',
             'scheme' => 'required',

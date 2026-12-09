@@ -161,8 +161,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/role-rank-management', RolerankManagement::class)->middleware('permission.redirect:canRoleRankManagement')->name('role-rank-management');
 
     Route::get('/define-workflow', [SchemeController::class, 'finalSubmitted'])->middleware('permission.redirect:canDefineWorkflow')->name('define-workflow');
-
-    Route::get('/beneficiaries_selection', [BeneficiaryListController::class, 'index'])->name('beneficiaries_selection.index');
+   Route::get('/beneficiaries_selection', [BeneficiaryListController::class, 'index'])->name('beneficiaries_selection.index');
+   Route::post('/beneficiaries_selection', [BeneficiaryListController::class, 'index'])->name('beneficiaries_selection.search');
 
     Route::get('/report', [BeneficiaryListController::class, 'show'])->name('report.show');
 

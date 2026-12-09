@@ -7,13 +7,15 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class TableExportService
 {
-    public function export($component, $fileName = 'export.xlsx')
+    public function export($component, $fileName = 'export.xlsx', ?array $selectedKeys = null)
     {
         $columns = collect($component->columns())
             ->filter(fn ($col) => $col->getTitle() !== 'Actions')
             ->values();
        
-        $rows = $component->getRows();
+        $rows = $selectedKeys !== null
+   ? $component->builder()->whereIn('application_id', $selectedKeys)->get()
+    : $component->getRows();
 
         $data = $rows->map(function ($row) use ($columns) {
 

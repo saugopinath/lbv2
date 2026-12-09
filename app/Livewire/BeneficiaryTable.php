@@ -34,7 +34,10 @@ public string $searchValue = '';
 
     public $sub_div;
 
-    protected $listeners = ['filtersApplied'];
+   protected $listeners = [
+    'filtersApplied',
+    'exportBeneficiaryReport' => 'exportExcel',
+];
 
     public $loginDistrictCode;
 
@@ -97,7 +100,7 @@ $this->searchValue = $searchValue;
 
     public function configure(): void
     {
-        $this->setPrimaryKey('sourceable_id')
+        $this->setPrimaryKey('application_id')
             ->setPaginationEnabled()
             ->setPerPageAccepted([5, 10,15])
             ->setPerPage($this->perPage)
@@ -106,10 +109,13 @@ $this->searchValue = $searchValue;
             ->setBulkActionsEnabled();
 
         $this->setHideBulkActionsWhenEmptyEnabled();
+        $this->setBulkActions([
+    'exportSelected' => 'Export',
+]);
 
-        $this->setConfigurableAreas([
-            'toolbar-left-start' => 'livewire.export_excel_buttons',
-        ]);
+        // $this->setConfigurableAreas([
+        //     'toolbar-left-start' => 'livewire.export_excel_buttons',
+        // ]);
 
         $this->setTableWrapperAttributes([
             'class' => 'overflow-x-auto overflow-y-auto max-h-[500px] border rounded-lg shadow-sm',
@@ -270,6 +276,9 @@ $this->searchValue = $searchValue;
 
                 $q->where('next_level_role_id', $nextLevelRoleId);
             });
+            // Show beneficiaries aged 30 or above
+$query->where('age', '>=', 30);
+
 
         /**
          * --- EXTRA FILTER CONDITION ---
@@ -361,7 +370,22 @@ if ($searchValue !== '') {
                 }),
         ];
     }
+    public function exportSelected(TableExportService $exportService)
+{
+    $selectedKeys = $this->getSelected();
 
+    if (empty($selectedKeys)) {
+        return;
+    }
+
+    $this->clearSelected();
+
+    return $exportService->export(
+        $this,
+        'beneficiaries_selected.xlsx',
+        $selectedKeys
+    );
+} 
     public function exportExcel(TableExportService $exportService)
     {
         return $exportService->export(
