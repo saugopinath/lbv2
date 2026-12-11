@@ -205,6 +205,7 @@ class DutyWorkFlowPermissionHelper
                 && !empty($duty['office_type'])
                 && isset($duty['scheme_list'])
                 && is_array($duty['scheme_list'])
+                && array_key_exists('district_id', $duty)
                 && (!$user || !isset($duty['user_id']) || (int) $duty['user_id'] === (int) $user->id)
             ) {
                 $duty['office_id'] = (int) $duty['office_id'];
@@ -257,12 +258,12 @@ class DutyWorkFlowPermissionHelper
                     // 'office_type_id'   => $office?->office_type_id ? (int) $office->office_type_id : null,
                     // 'role_name'        => $firstMapping->Role?->name ?? null,
                     // 'state_id'         => $office?->state_id ? (int) $office->state_id : null,
-                    // 'district_id'      => $office?->district_id ? (int) $office->district_id : null,
-                    // 'subdivision_id'   => $office?->subdivision_id ? (int) $office->subdivision_id : null,
-                    // 'block_id'         => $office?->block_id ? (int) $office->block_id : null,
-                    // 'panchayat_id'     => $office?->panchayat_id ? (int) $office->panchayat_id : null,
-                    // 'municipalitiy_id' => $office?->municipalitiy_id ? (int) $office->municipalitiy_id : null,
-                    // 'ward_id'          => $office?->ward_id ? (int) $office->ward_id : null,
+                    'district_id'      => $office?->district_id ? (int) $office->district_id : null,
+                    'subdivision_id'   => $office?->subdivision_id ? (int) $office->subdivision_id : null,
+                    'block_id'         => $office?->block_id ? (int) $office->block_id : null,
+                    'panchayat_id'     => $office?->panchayat_id ? (int) $office->panchayat_id : null,
+                    'municipalitiy_id' => $office?->municipalitiy_id ? (int) $office->municipalitiy_id : null,
+                    'ward_id'          => $office?->ward_id ? (int) $office->ward_id : null,
                 ];
 
                 // Encrypt and persist into session

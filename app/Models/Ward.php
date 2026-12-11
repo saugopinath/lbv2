@@ -22,6 +22,11 @@ class Ward extends Model
     {
         return $this->belongsTo(Municipality::class);
     }
+
+    public function capacities()
+    {
+        return $this->morphMany(SchemeCapacity::class, 'modelable', 'model_type', 'model_id');
+    }
     
     
     

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Contracts\WorkflowServiceInterface;
 use Illuminate\Support\Facades\Crypt;
 use App\Models\WorkflowsteproleMapping;
 use App\Models\DynamicWorkflowSchemeModule;
@@ -9,7 +10,7 @@ use App\Models\UserRoleSchemeOfficeMapping;
 use Spatie\Permission\PermissionRegistrar;
 use App\Helpers\WorkFlowPermissionHelper;
 
-class WorkflowService
+class WorkflowService implements WorkflowServiceInterface
 {
     public function getLevelRoles($schemeId, $rank = null, $schemeModuleId = null, $moduleCode = null)
     {

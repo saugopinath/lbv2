@@ -10,38 +10,59 @@
 'showExtraCondition' => false, // Whether to show extra condition column
 'locationLevel' => null, // Add this for location type
 'deleteMethod' => null, // Method name to call on delete
+'selectable' => false,
+'selectedProp' => 'selectedCapIds',
+'selectAllProp' => 'selectAllCap',
 ])
 
 <div class="overflow-x-auto">
     <table class="min-w-full divide-y divide-gray-200">
         <thead class="bg-gray-50">
             <tr>
-                <th class="px-3 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Sl No.</th>
-                <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
+                @if($selectable)
+                <th class="px-1.5 py-2.5 text-center w-8">
+                    <input type="checkbox" wire:model.live="{{ $selectAllProp }}" class="rounded border-gray-300 text-blue-600 cursor-pointer" title="Select all on this page">
+                </th>
+                @endif
+                <th class="px-1.5 py-2.5 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wider">Sl No.</th>
+                <th class="px-1.5 py-2.5 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">
                     {{ $type === 'scheme' ? 'Scheme' : ucfirst(str_replace('_', ' ', $locationLevel ?? 'Location')) }}
                 </th>
-                <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Application Type</th>
-                <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Total Capacity</th>
-                <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Normal Capacity</th>
-                <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">DS Capacity</th>
+                <th class="px-1.5 py-2.5 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wider">Application Type</th>
+                <th class="px-1.5 py-2.5 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wider">Total Capacity</th>
+                <th class="px-1.5 py-2.5 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wider">Normal Capacity</th>
+                <th class="px-1.5 py-2.5 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wider">DS Capacity</th>
+                <th class="px-1.5 py-2.5 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wider">Valid From</th>
+                <th class="px-1.5 py-2.5 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wider">Valid To</th>
                 @if($showExtraCondition)
-                <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Extra Condition</th>
+                <th class="px-1.5 py-2.5 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wider">Extra Condition</th>
                 @endif
-                <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
+                <th class="px-1.5 py-2.5 text-center text-[11px] font-medium text-gray-500 uppercase tracking-wider">Action</th>
             </tr>
         </thead>
         <tbody class="bg-white divide-y divide-gray-200">
             @forelse($items as $index => $item)
+            @php
+                $rowKey = $item->id;
+                $slNo = $items instanceof \Illuminate\Pagination\LengthAwarePaginator
+                    ? ($items->firstItem() + $loop->index)
+                    : ($loop->index + 1);
+            @endphp
             <tr class="hover:bg-gray-50" wire:key="{{ $type }}-{{ $item->id }}">
-                <td class="px-3 py-4 text-center whitespace-nowrap">{{ $index + 1 }}</td>
-                <td class="px-6 py-4 whitespace-nowrap">
-                    <div class="text-sm font-medium text-gray-900">{{ $item->$titleField }}</div>
-                    <div class="text-xs text-gray-500">{{ $subtitlePrefix }}{{ $item->$subtitleField }}</div>
+                @if($selectable)
+                <td class="px-1.5 py-2.5 text-center whitespace-nowrap">
+                    <input type="checkbox" wire:model.live="{{ $selectedProp }}" value="{{ $item->id }}" class="rounded border-gray-300 text-blue-600 cursor-pointer">
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap">
-                    <select wire:model="{{ $data }}.{{ $index }}.entry_type"
-                        wire:change="resetRowCapacities('{{ $data }}', {{ $index }})"
-                        class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-sm rounded-lg block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-400 dark:hover:border-blue-400 dark:focus:border-green-400 dark:focus:ring-green-400">
+                @endif
+                <td class="px-1.5 py-2.5 text-center text-xs whitespace-nowrap">{{ $slNo }}</td>
+                <td class="px-1.5 py-2.5 max-w-[130px]">
+                    <div class="text-xs font-medium text-gray-900 truncate" title="{{ $item->$titleField }}">{{ $item->$titleField }}</div>
+                    <div class="text-[11px] text-gray-500 truncate">{{ $subtitlePrefix }}{{ $item->$subtitleField }}</div>
+                </td>
+                <td class="px-1.5 py-2.5 text-center whitespace-nowrap">
+                    <select wire:model="{{ $data }}.{{ $rowKey }}.entry_type"
+                        wire:change="resetRowCapacities('{{ $data }}', {{ $rowKey }})"
+                        class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-xs rounded-lg block w-36 mx-auto py-1.5 pl-2 pr-7 truncate dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-400 dark:hover:border-blue-400 dark:focus:border-green-400 dark:focus:ring-green-400">
                         <option value="">Select Application Type</option>
                         <option value="0">Not Specified</option>
                         <option value="1">Normal Entry Only</option>
@@ -49,38 +70,48 @@
                         <option value="both">Both (Normal & DS Entry)</option>
                     </select>
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap">
+                <td class="px-1.5 py-2.5 text-center whitespace-nowrap">
                     <input type="number"
-                        wire:model="{{ $data }}.{{ $index }}.total_capacity"
-                        x-bind:disabled="$wire.{{ $data }}[{{ $index }}].entry_type === 'both' || $wire.{{ $data }}[{{ $index }}].entry_type === '1' || $wire.{{ $data }}[{{ $index }}].entry_type === '2' || $wire.{{ $data }}[{{ $index }}].entry_type === ''"
-                        class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-sm rounded-lg block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-400 dark:hover:border-blue-400 dark:focus:border-green-400 dark:focus:ring-green-400 disabled:cursor-not-allowed"
-                        placeholder="Total Capacity">
+                        wire:model="{{ $data }}.{{ $rowKey }}.total_capacity"
+                        x-bind:disabled="$wire.{{ $data }}[{{ $rowKey }}]?.entry_type === 'both' || $wire.{{ $data }}[{{ $rowKey }}]?.entry_type === '1' || $wire.{{ $data }}[{{ $rowKey }}]?.entry_type === '2' || !$wire.{{ $data }}[{{ $rowKey }}]?.entry_type"
+                        class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-xs rounded-lg block w-20 mx-auto py-1.5 px-2 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-400 dark:hover:border-blue-400 dark:focus:border-green-400 dark:focus:ring-green-400 disabled:cursor-not-allowed"
+                        placeholder="Total">
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap">
+                <td class="px-1.5 py-2.5 text-center whitespace-nowrap">
                     <input type="number"
-                        wire:model="{{ $data }}.{{ $index }}.normal_capacity"
-                        x-bind:disabled="$wire.{{ $data }}[{{ $index }}].entry_type !== 'both' && $wire.{{ $data }}[{{ $index }}].entry_type !== '1' || $wire.{{ $data }}[{{ $index }}].entry_type === ''"
-                        class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-sm rounded-lg block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-400 dark:hover:border-blue-400 dark:focus:border-green-400 dark:focus:ring-green-400 disabled:cursor-not-allowed"
-                        placeholder="Normal Capacity">
+                        wire:model="{{ $data }}.{{ $rowKey }}.normal_capacity"
+                        x-bind:disabled="$wire.{{ $data }}[{{ $rowKey }}]?.entry_type !== 'both' && $wire.{{ $data }}[{{ $rowKey }}]?.entry_type !== '1'"
+                        class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-xs rounded-lg block w-20 mx-auto py-1.5 px-2 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-400 dark:hover:border-blue-400 dark:focus:border-green-400 dark:focus:ring-green-400 disabled:cursor-not-allowed"
+                        placeholder="Normal">
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap">
+                <td class="px-1.5 py-2.5 text-center whitespace-nowrap">
                     <input type="number"
-                        wire:model="{{ $data }}.{{ $index }}.ds_capacity"
-                        x-bind:disabled="$wire.{{ $data }}[{{ $index }}].entry_type !== 'both' && $wire.{{ $data }}[{{ $index }}].entry_type !== '2' || $wire.{{ $data }}[{{ $index }}].entry_type === ''"
-                        class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-sm rounded-lg block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-400 dark:hover:border-blue-400 dark:focus:border-green-400 dark:focus:ring-green-400 disabled:cursor-not-allowed"
-                        placeholder="DS Capacity">
+                        wire:model="{{ $data }}.{{ $rowKey }}.ds_capacity"
+                        x-bind:disabled="$wire.{{ $data }}[{{ $rowKey }}]?.entry_type !== 'both' && $wire.{{ $data }}[{{ $rowKey }}]?.entry_type !== '2'"
+                        class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-xs rounded-lg block w-20 mx-auto py-1.5 px-2 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-400 dark:hover:border-blue-400 dark:focus:border-green-400 dark:focus:ring-green-400 disabled:cursor-not-allowed"
+                        placeholder="DS">
+                </td>
+                <td class="px-1.5 py-2.5 text-center whitespace-nowrap">
+                    <input type="datetime-local"
+                        wire:model="{{ $data }}.{{ $rowKey }}.valid_from"
+                        class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-[11px] rounded-lg block w-40 mx-auto py-1.5 px-1.5">
+                </td>
+                <td class="px-1.5 py-2.5 text-center whitespace-nowrap">
+                    <input type="datetime-local"
+                        wire:model="{{ $data }}.{{ $rowKey }}.valid_to"
+                        class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-[11px] rounded-lg block w-40 mx-auto py-1.5 px-1.5">
                 </td>
                 @if($showExtraCondition)
-                <td class="px-6 py-4 whitespace-nowrap">
+                <td class="px-1.5 py-2.5 text-center whitespace-nowrap">
                     <input type="text"
-                        wire:model="{{ $data }}.{{ $index }}.extra_condition"
-                        class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-sm rounded-lg block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-400 dark:hover:border-blue-400 dark:focus:border-green-400 dark:focus:ring-green-400 disabled:cursor-not-allowed"
+                        wire:model="{{ $data }}.{{ $rowKey }}.extra_condition"
+                        class="border border-gray-300 hover:border-blue-500 focus:border-cyan-500 focus:ring-cyan-500 outline-none text-gray-900 text-xs rounded-lg block w-28 mx-auto py-1.5 px-2 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:placeholder-gray-400 dark:hover:border-blue-400 dark:focus:border-green-400 dark:focus:ring-green-400 disabled:cursor-not-allowed"
                         placeholder="Extra Condition">
                 </td>
                 @endif
-                <td class="px-6 py-4 whitespace-nowrap flex items-center gap-2">
+                <td class="px-1.5 py-2.5 whitespace-nowrap flex items-center justify-center gap-1">
                     <x-form.confirm-action
-                        :itemId="$item->id . ', ' . $index"
+                        :itemId="$item->id . ', ' . $rowKey"
                         :action="$saveMethod"
                         :disabled="$disabled"
                         title="Confirm Save"
@@ -91,8 +122,8 @@
                         class="px-3 py-1 text-sm rounded-md transition-colors {{ $disabled ? 'bg-gray-100 text-gray-400 cursor-not-allowed' : 'bg-green-50 hover:bg-green-100 text-green-600 border border-green-200 cursor-pointer' }}" />
                     @if($deleteMethod)
                     <x-form.confirm-reset
-                        :itemId="$item->id . ', ' . $index"
-                        :disabled="$this->isResetDisabled($data, $index, $disabled)"
+                        :itemId="$item->id . ', ' . $rowKey"
+                        :disabled="$this->isResetDisabled($data, $rowKey, $disabled)"
                         :action="$deleteMethod"
                         title="Reset Capacity"
                         message="Are you sure to reset this capacity?"
@@ -101,14 +132,14 @@
                         tooltip="Reset Capacity"
                         :icon="'<svg class=\'w-5 h-4\' fill=\'#fafbfce4\' stroke=\'currentColor\' viewBox=\'0 0 640 640\'><path d=\'M129.9 292.5C143.2 199.5 223.3 128 320 128C373 128 421 149.5 455.8 184.2C456 184.4 456.2 184.6 456.4 184.8L464 192L416.1 192C398.4 192 384.1 206.3 384.1 224C384.1 241.7 398.4 256 416.1 256L544.1 256C561.8 256 576.1 241.7 576.1 224L576.1 96C576.1 78.3 561.8 64 544.1 64C526.4 64 512.1 78.3 512.1 96L512.1 149.4L500.8 138.7C454.5 92.6 390.5 64 320 64C191 64 84.3 159.4 66.6 283.5C64.1 301 76.2 317.2 93.7 319.7C111.2 322.2 127.4 310 129.9 292.6zM573.4 356.5C575.9 339 563.7 322.8 546.3 320.3C528.9 317.8 512.6 330 510.1 347.4C496.8 440.4 416.7 511.9 320 511.9C267 511.9 219 490.4 184.2 455.7C184 455.5 183.8 455.3 183.6 455.1L176 447.9L223.9 447.9C241.6 447.9 255.9 433.6 255.9 415.9C255.9 398.2 241.6 383.9 223.9 383.9L96 384C87.5 384 79.3 387.4 73.3 393.5C67.3 399.6 63.9 407.7 64 416.3L65 543.3C65.1 561 79.6 575.2 97.3 575C115 574.8 129.2 560.4 129 542.7L128.6 491.2L139.3 501.3C185.6 547.4 249.5 576 320 576C449 576 555.7 480.6 573.4 356.5z\' /></svg>'"
                         class="px-3 py-1 text-sm rounded-md transition-colors
-        {{ $this->isResetDisabled($data, $index, $disabled) ? 'cursor-not-allowed' : 'cursor-pointer' }}" />
+        {{ $this->isResetDisabled($data, $rowKey, $disabled) ? 'cursor-not-allowed' : 'cursor-pointer' }}" />
                     @endif
                 </td>
             </tr>
             @empty
             <tr>
-                <td colspan="6" class="px-6 py-8 text-center text-gray-500">
-                    No {{ $type === 'scheme' ? 'schemes' : 'locations' }} available
+                <td colspan="{{ ($showExtraCondition ? 10 : 9) + ($selectable ? 1 : 0) }}" class="px-6 py-8 text-center text-gray-500">
+                    No {{ $type === 'scheme' ? 'schemes' : ($type === 'user' ? 'users' : 'locations') }} available
                 </td>
             </tr>
             @endforelse

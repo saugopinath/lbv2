@@ -85,6 +85,16 @@ class AppServiceProvider extends ServiceProvider
             \App\Contracts\DynamicFormHandlerInterface::class,
             \App\Services\DynamicFormService::class
         );
+
+        $this->app->bind(
+            \App\Contracts\SchemeRestrictionServiceInterface::class,
+            \App\Services\SchemeRestrictionService::class
+        );
+
+        $this->app->bind(
+            \App\Contracts\WorkflowServiceInterface::class,
+            \App\Services\WorkflowService::class
+        );
     }
 
     /**

@@ -117,6 +117,11 @@ class User extends Authenticatable implements Auditable, JWTSubject
         }
     }
 
+    public function capacities()
+    {
+        return $this->morphMany(SchemeCapacity::class, 'modelable', 'model_type', 'model_id');
+    }
+
     public function transformAudit(array $data): array
     {
         $userId = Auth::id();

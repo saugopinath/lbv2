@@ -43,13 +43,19 @@
                 <h1 class="text-2xl font-bold text-indigo-700">Scheme Permission Settings</h1>
                 <p class="text-sm text-gray-500">Restrict or selectively unlock permissions by Scheme, Location, or User.</p>
             </div>
-            <button type="button" wire:click="openCreateModal"
-                    class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg shadow transition flex items-center gap-2 cursor-pointer">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
-                </svg>
-                <span>Add Rule</span>
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" wire:click="$dispatch('open-partially-open-modal')"
+                        class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-medium rounded-lg shadow transition flex items-center gap-2 cursor-pointer">
+                    <span>Partially Open</span>
+                </button>
+                <button type="button" wire:click="openCreateModal"
+                        class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg shadow transition flex items-center gap-2 cursor-pointer">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+                    </svg>
+                    <span>Add Rule</span>
+                </button>
+            </div>
         </div>
 
         {{-- Filter Bar --}}
@@ -75,22 +81,20 @@
                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 text-xs bg-white">
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-gray-500 uppercase mb-1">Scheme</label>
-                    <select wire:model.live="filterSchemeId" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white cursor-pointer">
-                        <option value="">All Schemes</option>
-                        @foreach($schemesList as $id => $name)
-                            <option value="{{ $id }}">{{ $name }}</option>
-                        @endforeach
-                    </select>
+                    <x-form.multiselect
+                        label="Scheme"
+                        labelClass="block text-xs font-medium text-gray-500 uppercase mb-1"
+                        placeholder="All Schemes"
+                        :options="$schemesList"
+                        wire:model.live="filterSchemeIds" />
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-gray-500 uppercase mb-1">Permission</label>
-                    <select wire:model.live="filterPermissionId" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white cursor-pointer">
-                        <option value="">All Permissions</option>
-                        @foreach($permissionsList as $id => $name)
-                            <option value="{{ $id }}">{{ $name }}</option>
-                        @endforeach
-                    </select>
+                    <x-form.multiselect
+                        label="Permission"
+                        labelClass="block text-xs font-medium text-gray-500 uppercase mb-1"
+                        placeholder="All Permissions"
+                        :options="$permissionsList"
+                        wire:model.live="filterPermissionIds" />
                 </div>
                 <div>
                     <label class="block text-xs font-medium text-gray-500 uppercase mb-1">Rule Type</label>
@@ -178,6 +182,7 @@
                         <th class="px-4 py-3 text-left">Permission</th>
                         <th class="px-4 py-3 text-center">Rule Type</th>
                         <th class="px-4 py-3 text-left">Scope (User / Location)</th>
+                        <th class="px-4 py-3 text-center">Date Window</th>
                         <th class="px-4 py-3 text-center">Status</th>
                         <th class="px-4 py-3 text-center">Actions</th>
                     </tr>
@@ -245,33 +250,61 @@
                                     <div class="text-gray-400 italic">{{ $row->remarks }}</div>
                                 @endif
                             </td>
+                            <td class="px-4 py-3 text-center text-xs text-gray-600 whitespace-nowrap">
+                                @if($row->valid_from || $row->valid_to)
+                                    <div>{{ $row->valid_from?->format('d M Y H:i') ?? '...' }}</div>
+                                    <div class="text-gray-400">&darr;</div>
+                                    <div>{{ $row->valid_to?->format('d M Y H:i') ?? '...' }}</div>
+                                @else
+                                    All Time
+                                @endif
+                            </td>
                             <td class="px-4 py-3 text-center">
                                 <button type="button" wire:click="toggleActive('{{ $groupId }}')"
-                                        class="px-2.5 py-1 text-xs font-semibold rounded-full cursor-pointer {{ $row->is_active ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-200 text-gray-600' }}">
-                                    {{ $row->is_active ? 'Active' : 'Disabled' }}
+                                        role="switch"
+                                        aria-checked="{{ $row->is_active ? 'true' : 'false' }}"
+                                        title="{{ $row->is_active ? 'Active — Click to Disable' : 'Disabled — Click to Enable' }}"
+                                        class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none {{ $row->is_active ? 'bg-indigo-600' : 'bg-gray-300' }}">
+                                    <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out {{ $row->is_active ? 'translate-x-4' : 'translate-x-0' }}"></span>
                                 </button>
                             </td>
                             <td class="px-4 py-3 text-center">
-                                <div class="flex items-center justify-center gap-2">
+                                <div class="flex items-center justify-center gap-1.5">
+                                    @if((int)$row->is_restricted === 1)
+                                        <button type="button"
+                                                wire:click="$dispatch('open-partially-open-modal', { payload: { scheme_id: {{ (int)$row->scheme_id }}, district_id: '{{ $row->district_id ?? '' }}', rural_urban: '{{ $row->rural_urban ?? '' }}', block_id: '{{ $row->block_id ?? '' }}', municipality_id: '{{ $row->municipality_id ?? '' }}', gp_id: '{{ $row->gp_id ?? '' }}', ward_id: '{{ $row->ward_id ?? '' }}' } })"
+                                                title="Configure Partially Open"
+                                                class="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap">
+                                            Partially Open
+                                        </button>
+                                    @endif
                                     <button type="button" wire:click="openEditModal('{{ $groupId }}')"
-                                            class="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded text-xs font-semibold cursor-pointer">
-                                        Edit
+                                            title="Edit" aria-label="Edit"
+                                            class="p-1.5 bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-200 rounded cursor-pointer">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                        </svg>
                                     </button>
                                     <button type="button" wire:click="duplicateGroup('{{ $groupId }}')"
-                                            class="px-2.5 py-1 bg-sky-100 hover:bg-sky-200 text-sky-800 rounded text-xs font-semibold cursor-pointer"
-                                            title="Clone this rule into a new entry">
-                                        Clone
+                                            title="Clone rule" aria-label="Clone"
+                                            class="p-1.5 bg-sky-100 hover:bg-sky-200 text-sky-800 border border-sky-200 rounded cursor-pointer">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                                        </svg>
                                     </button>
                                     <button type="button" @click="openDeleteModal('{{ $groupId }}')"
-                                            class="px-2.5 py-1 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded text-xs font-semibold cursor-pointer">
-                                        Delete
+                                            title="Delete" aria-label="Delete"
+                                            class="p-1.5 bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-200 rounded cursor-pointer">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                        </svg>
                                     </button>
                                 </div>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="px-4 py-8 text-center text-gray-500">No scheme permission rules found.</td>
+                            <td colspan="9" class="px-4 py-8 text-center text-gray-500">No scheme permission rules found.</td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -284,7 +317,7 @@
 
         {{-- Create / Edit Modal --}}
         @if($showModal)
-            <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div class="fixed inset-0 !m-0 z-50 overflow-y-auto flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
                 <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-5">
                     <div class="flex justify-between items-center pb-3 border-b border-gray-200">
                         <h2 class="text-lg font-bold text-gray-800">
@@ -304,7 +337,7 @@
                                     :required="true"
                                     wire:model="scheme_ids"
                                     :wire:key="'schemes-multiselect-'.($editingGroupId ?? 'new')" />
-                                @error('scheme_ids') <span class="text-xs text-rose-600">{{ $message }}</span> @enderror
+                                {{-- @error('scheme_ids') <span class="text-xs text-rose-600">{{ $message }}</span> @enderror --}}
                             </div>
 
                             <div>
@@ -316,7 +349,54 @@
                                     :required="true"
                                     wire:model="permission_ids"
                                     :wire:key="'permissions-multiselect-'.($editingGroupId ?? 'new')" />
-                                @error('permission_ids') <span class="text-xs text-rose-600">{{ $message }}</span> @enderror
+                                {{-- @error('permission_ids') <span class="text-xs text-rose-600">{{ $message }}</span> @enderror --}}
+                            </div>
+                        </div>
+
+                        {{-- Optional Expandable Permission / Action(s) Presets --}}
+                        <div class="bg-slate-50 border border-gray-200 rounded-lg overflow-hidden" x-data="{ openPresets: false }">
+                            <button type="button" @click="openPresets = !openPresets"
+                                    class="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-slate-100/80 transition-colors cursor-pointer">
+                                <span class="inline-flex items-center gap-2 text-xs font-semibold text-gray-700">
+                                    <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                                    </svg>
+                                    <span>Permission / Action(s) Presets</span>
+                                    <span class="text-[11px] font-normal text-gray-400">(Optional)</span>
+                                    @if(!empty($quick_action_types))
+                                        <span class="px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-semibold">
+                                            {{ count($quick_action_types) }} selected
+                                        </span>
+                                    @endif
+                                </span>
+                                <svg class="w-4 h-4 text-gray-500 transition-transform duration-150" :class="{ 'rotate-180': openPresets }"
+                                     fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                </svg>
+                            </button>
+
+                            <div x-show="openPresets" x-cloak class="px-3 pb-2.5 pt-1 border-t border-gray-200/80">
+                                <div class="flex flex-wrap items-end gap-2 w-full mb-1.5">
+                                    <div class="flex-1 min-w-[110px]">
+                                        <label class="block text-[11px] font-medium text-gray-600 mb-0.5">Entry Type</label>
+                                        <select wire:model="quick_entry_type" class="w-full rounded border border-gray-300 py-1 pl-2 pr-6 text-xs bg-white truncate text-ellipsis">
+                                            <option value="0">All (Normal &amp; DS)</option>
+                                            <option value="1">Normal Only</option>
+                                            <option value="2">DS Only</option>
+                                        </select>
+                                    </div>
+                                    <div class="shrink-0">
+                                        <label class="block text-[11px] font-medium text-gray-600 mb-0.5">Action Types</label>
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            @foreach([0 => 'Entry', 1 => 'Verification', 2 => 'Approval', 3 => 'Marking'] as $code => $label)
+                                                <label class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 border border-gray-200 rounded bg-white text-xs text-gray-700 cursor-pointer hover:bg-indigo-50/50 whitespace-nowrap">
+                                                    <input type="checkbox" wire:model="quick_action_types" value="{{ $code }}" class="rounded text-indigo-600">
+                                                    <span>{{ $label }}</span>
+                                                </label>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
@@ -335,7 +415,7 @@
                         </div>
 
                         <div class="border-t border-gray-200 pt-4">
-                            <p class="text-xs font-bold text-gray-600 uppercase mb-3">Location Scope (Optional — leave blank for Scheme-wide)</p>
+                            <p class="text-xs font-bold text-gray-600 uppercase mb-3">Location Scope (Optional - leave blank for Scheme-wide)</p>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
                                     <label class="block text-xs font-semibold text-gray-700 mb-1">District</label>
@@ -400,7 +480,7 @@
 
                         <div>
                             <div class="flex items-center justify-between mb-1">
-                                <label class="block text-xs font-semibold text-gray-700">Target User(s) (Optional — leave empty for All Users)</label>
+                                <label class="block text-xs font-semibold text-gray-700">Target User(s) (Optional - leave empty for All Users)</label>
                                 <span class="text-[11px] text-gray-500">
                                     {{ !empty($district_id) ? 'Filtered by selected location & office (' . count($usersList) . ')' : 'Showing all users (' . count($usersList) . ')' }}
                                 </span>
@@ -412,6 +492,19 @@
                                     wire:model="user_ids" />
                             </div>
                             @error('user_ids') <span class="text-xs text-rose-600">{{ $message }}</span> @enderror
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">Valid From (Optional)</label>
+                                <input type="datetime-local" wire:model="valid_from" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                @error('valid_from') <span class="text-xs text-rose-600">{{ $message }}</span> @enderror
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">Valid To (Optional)</label>
+                                <input type="datetime-local" wire:model="valid_to" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                @error('valid_to') <span class="text-xs text-rose-600">{{ $message }}</span> @enderror
+                            </div>
                         </div>
 
                         <div>
@@ -434,7 +527,7 @@
         @endif
 
         {{-- Delete Confirmation Modal --}}
-        <div x-show="showDeleteModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div x-show="showDeleteModal" x-cloak class="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
             <div class="bg-white rounded-xl shadow-xl p-6 max-w-sm w-full space-y-4">
                 <h3 class="text-lg font-bold text-gray-800" x-text="deleteTitle"></h3>
                 <p class="text-sm text-gray-600" x-text="deleteMessage"></p>
@@ -444,6 +537,8 @@
                 </div>
             </div>
         </div>
+
+        <livewire:partially-open-modal />
 
     </div>
 </div>

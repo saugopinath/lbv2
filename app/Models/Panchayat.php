@@ -20,4 +20,9 @@ class Panchayat extends Model
          return $this->BelongsTo(Block::class);
         
     }
+
+    public function capacities()
+    {
+        return $this->morphMany(SchemeCapacity::class, 'modelable', 'model_type', 'model_id');
+    }
 }

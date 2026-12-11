@@ -20,11 +20,16 @@ return new class extends Migration
             $table->smallInteger('entry_type')->default(0); // ['1 - normal', '2- ds Entry']
             $table->string('total_capacity', 20);
             $table->text('extra_condition')->nullable();
+            $table->boolean('is_partially_open')->default(false);
+            $table->dateTime('valid_from')->nullable();
+            $table->dateTime('valid_to')->nullable();
             $table->boolean('is_active')->default(true);
             $table->timestamps();
             $table->index(['scheme_id', 'entry_type']);
             $table->index(['model_type', 'model_id']);
             $table->index(['capacity_type']);
+            $table->index(['is_partially_open']);
+            $table->index(['scheme_id', 'is_partially_open', 'is_active'], 'sc_scheme_partial_active_idx');
         });
     }
 

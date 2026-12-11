@@ -4,7 +4,7 @@
 'disabled' => false,
 ])
 <x-form.field>
-    @if ($attributes->has('required'))
+    @if ($attributes->has('required') && $attributes->get('required') !== false)
     <div class="flex items-center gap-1">
         <x-form.label name="{{ $name }}" label="{{ $label }}" />
         <span class="text-red-700 font-bold">*</span>

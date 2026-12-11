@@ -2,6 +2,8 @@
 
 namespace App\Livewire;
 
+use App\Contracts\SchemeRestrictionServiceInterface;
+use App\Helpers\SchemeLookupHelper;
 use App\Helpers\WorkFlowPermissionHelper;
 use App\Models\Block;
 use App\Models\District;
@@ -15,10 +17,11 @@ use App\Models\Subdivision;
 use App\Models\User;
 use App\Models\UserRoleSchemeOfficeMapping;
 use App\Models\Ward;
-use App\Services\SchemeRestrictionService;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -28,8 +31,8 @@ class SchemePermissionSettings extends Component
 
     // Filters & Pagination
     public string $search = '';
-    public string $filterSchemeId = '';
-    public string $filterPermissionId = '';
+    public array $filterSchemeIds = [];
+    public array $filterPermissionIds = [];
     public string $filterRuleType = '';
     public string $filterActive = '';
     public int $perPage = 10;
@@ -43,6 +46,8 @@ class SchemePermissionSettings extends Component
     public ?string $editingGroupId = null;
     public array $scheme_ids = [];
     public array $permission_ids = [];
+    public int $quick_entry_type = 0;
+    public array $quick_action_types = [];
     public int $is_restricted = 1; // 1 = Block, 0 = Selective Unlock
     public array $user_ids = [];
     public $district_id = '';
@@ -52,6 +57,8 @@ class SchemePermissionSettings extends Component
     public $municipality_id = '';
     public $gp_id = '';
     public $ward_id = '';
+    public $valid_from = '';
+    public $valid_to = '';
     public string $remarks = '';
 
     // Dropdown Options
@@ -74,22 +81,9 @@ class SchemePermissionSettings extends Component
             return redirect()->route('dashboard');
         }
 
-        $this->schemesList = Scheme::where('is_active', 1)
-            ->orderBy('name')
-            ->pluck('name', 'id')
-            ->toArray();
-
-        $this->permissionsList = Permission::select('id', 'name')
-            ->orderBy('name')
-            ->pluck('name', 'id')
-            ->toArray();
-
-        $this->loadUsers();
-
-        $this->districtsList = District::select('id', 'name')
-            ->orderBy('name')
-            ->pluck('name', 'id')
-            ->toArray();
+        $this->schemesList = SchemeLookupHelper::getActiveSchemesList();
+        $this->permissionsList = SchemeLookupHelper::getPermissionsList();
+        $this->districtsList = SchemeLookupHelper::getDistrictsList();
     }
 
     private function isAuthorized(): bool
@@ -97,16 +91,54 @@ class SchemePermissionSettings extends Component
         return WorkFlowPermissionHelper::isSuperAdmin() || WorkFlowPermissionHelper::canDefineWorkflow();
     }
 
-    public function updatingSearch(): void { $this->resetPage(); $this->clearSelection(); }
-    public function updatingFilterSchemeId(): void { $this->resetPage(); $this->clearSelection(); }
-    public function updatingFilterPermissionId(): void { $this->resetPage(); $this->clearSelection(); }
-    public function updatingFilterRuleType(): void { $this->resetPage(); $this->clearSelection(); }
-    public function updatingFilterActive(): void { $this->resetPage(); $this->clearSelection(); }
-    public function updatingPerPage(): void { $this->resetPage(); $this->clearSelection(); }
+    private function resolveQuickActionPermissionIds(): array
+    {
+        return SchemeLookupHelper::resolvePermissionIdsForActions(
+            $this->quick_action_types,
+            (int) $this->quick_entry_type
+        );
+    }
+
+    #[On('partially-open-saved')]
+    public function onPartiallyOpenSaved(): void
+    {
+        app(SchemeRestrictionServiceInterface::class)::clearCache();
+    }
+
+    public function updatingSearch(): void
+    {
+        $this->resetPage();
+        $this->clearSelection();
+    }
+    public function updatingFilterSchemeIds(): void
+    {
+        $this->resetPage();
+        $this->clearSelection();
+    }
+    public function updatingFilterPermissionIds(): void
+    {
+        $this->resetPage();
+        $this->clearSelection();
+    }
+    public function updatingFilterRuleType(): void
+    {
+        $this->resetPage();
+        $this->clearSelection();
+    }
+    public function updatingFilterActive(): void
+    {
+        $this->resetPage();
+        $this->clearSelection();
+    }
+    public function updatingPerPage(): void
+    {
+        $this->resetPage();
+        $this->clearSelection();
+    }
 
     public function resetFilters(): void
     {
-        $this->reset(['search', 'filterSchemeId', 'filterPermissionId', 'filterRuleType', 'filterActive']);
+        $this->reset(['search', 'filterSchemeIds', 'filterPermissionIds', 'filterRuleType', 'filterActive']);
         $this->clearSelection();
         $this->resetPage();
     }
@@ -139,8 +171,8 @@ class SchemePermissionSettings extends Component
     {
         $this->openEditModal($groupId);
         $this->editingGroupId = null;
-        $this->is_restricted = (int) !$this->is_restricted; // Conveniently flips Block <-> Unlock if desired, or keep as-is
-        $this->is_restricted = (int) SchemePermissionSetting::where('group_id', $groupId)->value('is_restricted');
+        // $this->is_restricted = (int) !$this->is_restricted; // Conveniently flips Block <-> Unlock if desired, or keep as-is
+        // $this->is_restricted = (int) SchemePermissionSetting::where('group_id', $groupId)->value('is_restricted');
     }
 
     public function openCreateModal(): void
@@ -155,7 +187,11 @@ class SchemePermissionSettings extends Component
         $this->resetValidation();
         $this->resetForm();
 
-        $rows = SchemePermissionSetting::where('group_id', $groupId)->get();
+        $rows = SchemePermissionSetting::select([
+            'scheme_id', 'permission_id', 'user_id', 'is_restricted',
+            'district_id', 'subdivision_id', 'rural_urban', 'block_id',
+            'municipality_id', 'gp_id', 'ward_id', 'valid_from', 'valid_to', 'remarks',
+        ])->where('group_id', $groupId)->get();
         if ($rows->isEmpty()) {
             $this->dispatch('toastr', ['type' => 'error', 'message' => 'Setting rule not found.']);
             return;
@@ -163,11 +199,13 @@ class SchemePermissionSettings extends Component
 
         $first = $rows->first();
         $this->editingGroupId = $groupId;
-        $this->scheme_ids = $rows->pluck('scheme_id')->unique()->map(fn ($id) => (string) $id)->values()->toArray();
-        $this->permission_ids = $rows->pluck('permission_id')->unique()->map(fn ($id) => (string) $id)->values()->toArray();
+        $this->scheme_ids = $rows->pluck('scheme_id')->unique()->map(fn($id) => (string) $id)->values()->toArray();
+        $this->permission_ids = $rows->pluck('permission_id')->unique()->map(fn($id) => (string) $id)->values()->toArray();
         $this->is_restricted = (int) $first->is_restricted;
-        $this->user_ids = $rows->pluck('user_id')->filter()->unique()->map(fn ($id) => (string) $id)->values()->toArray();
+        $this->user_ids = $rows->pluck('user_id')->filter()->unique()->map(fn($id) => (string) $id)->values()->toArray();
         $this->district_id = $first->district_id ? (string) $first->district_id : '';
+        $this->valid_from = $first->valid_from ? $first->valid_from->format('Y-m-d\TH:i') : '';
+        $this->valid_to = $first->valid_to ? $first->valid_to->format('Y-m-d\TH:i') : '';
         $this->remarks = $first->remarks ?? '';
 
         if ($this->district_id) {
@@ -200,20 +238,39 @@ class SchemePermissionSettings extends Component
     public function closeModal(): void
     {
         $this->showModal = false;
-        $this->resetForm();
+        $this->resetForm(false);
         $this->resetValidation();
     }
 
-    private function resetForm(): void
+    private function resetForm(bool $loadUsers = true): void
     {
         $this->reset([
-            'editingGroupId', 'scheme_ids', 'permission_ids', 'user_ids',
-            'district_id', 'subdivision_id', 'rural_urban',
-            'block_id', 'municipality_id', 'gp_id', 'ward_id', 'remarks',
-            'subdivisionsList', 'blocksList', 'municipalitiesList', 'gpsList', 'wardsList',
+            'editingGroupId',
+            'scheme_ids',
+            'permission_ids',
+            'quick_action_types',
+            'user_ids',
+            'district_id',
+            'subdivision_id',
+            'rural_urban',
+            'block_id',
+            'municipality_id',
+            'gp_id',
+            'ward_id',
+            'valid_from',
+            'valid_to',
+            'remarks',
+            'subdivisionsList',
+            'blocksList',
+            'municipalitiesList',
+            'gpsList',
+            'wardsList',
         ]);
+        $this->quick_entry_type = 0;
         $this->is_restricted = 1;
-        $this->loadUsers();
+        if ($loadUsers) {
+            $this->loadUsers();
+        }
     }
 
     public function updatedDistrictId(): void
@@ -316,65 +373,47 @@ class SchemePermissionSettings extends Component
         }
 
         $this->usersList = $query->get()
-            ->mapWithKeys(fn ($u) => [(string) $u->id => $u->name . ($u->email ? " ({$u->email})" : '')])
+            ->mapWithKeys(fn($u) => [(string) $u->id => $u->name . ($u->email ? " ({$u->email})" : '')])
             ->toArray();
 
         if (!empty($this->user_ids)) {
             $this->user_ids = array_values(array_filter(
                 $this->user_ids,
-                fn ($id) => array_key_exists((string) $id, $this->usersList)
+                fn($id) => array_key_exists((string) $id, $this->usersList)
             ));
         }
     }
 
     private function loadSubdivisions(): void
     {
-        $this->subdivisionsList = Subdivision::where('district_id', (int) $this->district_id)
-            ->orderBy('name')
-            ->pluck('name', 'id')
-            ->toArray();
+        $this->subdivisionsList = SchemeLookupHelper::getSubdivisionsByDistrict((int) $this->district_id);
     }
 
     private function loadLocalBodies(): void
     {
         if ((int) $this->rural_urban === 2) {
-            $this->blocksList = Block::where('district_id', (int) $this->district_id)
-                ->orderBy('name')
-                ->pluck('name', 'id')
-                ->toArray();
+            $this->blocksList = SchemeLookupHelper::getBlocksByDistrict((int) $this->district_id);
         } elseif ((int) $this->rural_urban === 1) {
-            $query = Municipality::query();
             if ($this->subdivision_id) {
-                $query->where('subdivision_id', (int) $this->subdivision_id);
+                $this->municipalitiesList = Municipality::select(['id', 'name'])
+                    ->where('subdivision_id', (int) $this->subdivision_id)
+                    ->orderBy('name')
+                    ->pluck('name', 'id')
+                    ->toArray();
             } else {
-                $query->whereIn(
-                    'subdivision_id',
-                    Subdivision::where('district_id', (int) $this->district_id)->select('id')
-                );
+                $this->municipalitiesList = SchemeLookupHelper::getMunicipalitiesByDistrict((int) $this->district_id);
             }
-            $this->municipalitiesList = $query->orderBy('name')->pluck('name', 'id')->toArray();
         }
     }
 
     private function loadGps(): void
     {
-        if ((int) $this->block_id > 32767) {
-            $this->gpsList = [];
-            return;
-        }
-
-        $this->gpsList = Panchayat::where('block_id', (int) $this->block_id)
-            ->orderBy('name')
-            ->pluck('name', 'id')
-            ->toArray();
+        $this->gpsList = SchemeLookupHelper::getPanchayatsByBlock((int) $this->block_id);
     }
 
     private function loadWards(): void
     {
-        $this->wardsList = Ward::where('municipality_id', (int) $this->municipality_id)
-            ->orderBy('name')
-            ->pluck('name', 'id')
-            ->toArray();
+        $this->wardsList = SchemeLookupHelper::getWardsByMunicipality((int) $this->municipality_id);
     }
 
     public function save(): void
@@ -387,8 +426,11 @@ class SchemePermissionSettings extends Component
         $this->validate([
             'scheme_ids' => 'required|array|min:1',
             'scheme_ids.*' => 'exists:schemes,id',
-            'permission_ids' => 'required|array|min:1',
+            'permission_ids' => 'nullable|array',
             'permission_ids.*' => 'exists:permissions,id',
+            'quick_entry_type' => 'nullable|integer|in:0,1,2',
+            'quick_action_types' => 'nullable|array',
+            'quick_action_types.*' => 'integer|in:0,1,2,3',
             'is_restricted' => 'required|in:0,1',
             'user_ids' => 'nullable|array',
             'user_ids.*' => 'exists:users,id',
@@ -399,13 +441,27 @@ class SchemePermissionSettings extends Component
             'municipality_id' => 'nullable|exists:municipalities,id',
             'gp_id' => 'nullable|exists:panchayats,id',
             'ward_id' => 'nullable|exists:wards,id',
+            'valid_from' => 'nullable|date',
+            'valid_to' => 'nullable|date|after_or_equal:valid_from',
             'remarks' => 'nullable|string|max:500',
         ], [
             'scheme_ids.required' => 'Please select at least one scheme.',
             'scheme_ids.min' => 'Please select at least one scheme.',
-            'permission_ids.required' => 'Please select at least one permission/action.',
-            'permission_ids.min' => 'Please select at least one permission/action.',
         ]);
+
+        $resolvedPermissionIds = array_merge(
+            array_map('intval', $this->permission_ids),
+            $this->resolveQuickActionPermissionIds()
+        );
+        $resolvedPermissionIds = array_values(array_unique(array_filter($resolvedPermissionIds)));
+
+        if (empty($resolvedPermissionIds)) {
+            $this->addError('permission_ids', 'Please select at least one permission/action or quick action type.');
+            return;
+        }
+
+        $validFrom = $this->valid_from !== '' ? Carbon::parse($this->valid_from)->format('Y-m-d H:i:s') : null;
+        $validTo = $this->valid_to !== '' ? Carbon::parse($this->valid_to)->format('Y-m-d H:i:s') : null;
 
         $basePayload = [
             'is_restricted' => (int) $this->is_restricted,
@@ -416,6 +472,8 @@ class SchemePermissionSettings extends Component
             'municipality_id' => ((int) $this->rural_urban === 1 && $this->municipality_id) ? (int) $this->municipality_id : null,
             'gp_id' => ((int) $this->rural_urban === 2 && $this->gp_id) ? (int) $this->gp_id : null,
             'ward_id' => ((int) $this->rural_urban === 1 && $this->ward_id) ? (int) $this->ward_id : null,
+            'valid_from' => $validFrom,
+            'valid_to' => $validTo,
             'remarks' => !empty(trim($this->remarks)) ? trim($this->remarks) : null,
             'updated_by' => Auth::id(),
         ];
@@ -426,7 +484,7 @@ class SchemePermissionSettings extends Component
 
         $combinations = [];
         foreach (array_unique(array_map('intval', $this->scheme_ids)) as $sId) {
-            foreach (array_unique(array_map('intval', $this->permission_ids)) as $pId) {
+            foreach ($resolvedPermissionIds as $pId) {
                 foreach ($targetUsers as $uId) {
                     $combinations[] = [
                         'scheme_id' => $sId,
@@ -447,26 +505,70 @@ class SchemePermissionSettings extends Component
                 SchemePermissionSetting::where('group_id', $groupId)->delete();
             }
 
-            foreach ($combinations as $combo) {
-                $payload = array_merge($basePayload, $combo, ['group_id' => $groupId]);
+            $schemeIds = array_values(array_unique(array_column($combinations, 'scheme_id')));
+            $permissionIds = array_values(array_unique(array_column($combinations, 'permission_id')));
+            $userIds = array_values(array_unique(array_filter(array_column($combinations, 'user_id'), fn($v) => !is_null($v))));
+            $hasNullUser = in_array(null, array_column($combinations, 'user_id'), true);
 
-                $dupQuery = SchemePermissionSetting::where('scheme_id', $payload['scheme_id'])
-                    ->where('permission_id', $payload['permission_id'])
-                    ->where('is_active', true);
+            $existingQuery = SchemePermissionSetting::whereIn('scheme_id', $schemeIds)
+                ->whereIn('permission_id', $permissionIds)
+                ->where('is_active', true);
 
-                foreach (['user_id', 'district_id', 'subdivision_id', 'rural_urban', 'block_id', 'municipality_id', 'gp_id', 'ward_id'] as $col) {
-                    is_null($payload[$col]) ? $dupQuery->whereNull($col) : $dupQuery->where($col, $payload[$col]);
+            if ($basePayload['valid_to'] !== null) {
+                $existingQuery->where(function ($q) use ($basePayload) {
+                    $q->whereNull('valid_from')->orWhere('valid_from', '<=', $basePayload['valid_to']);
+                });
+            }
+            if ($basePayload['valid_from'] !== null) {
+                $existingQuery->where(function ($q) use ($basePayload) {
+                    $q->whereNull('valid_to')->orWhere('valid_to', '>=', $basePayload['valid_from']);
+                });
+            }
+
+            foreach (['district_id', 'subdivision_id', 'rural_urban', 'block_id', 'municipality_id', 'gp_id', 'ward_id'] as $col) {
+                is_null($basePayload[$col]) ? $existingQuery->whereNull($col) : $existingQuery->where($col, $basePayload[$col]);
+            }
+
+            $existingQuery->where(function ($q) use ($userIds, $hasNullUser) {
+                if (!empty($userIds)) {
+                    $q->whereIn('user_id', $userIds);
                 }
+                if ($hasNullUser) {
+                    !empty($userIds) ? $q->orWhereNull('user_id') : $q->whereNull('user_id');
+                }
+            });
 
-                if ($dupQuery->exists()) {
+            $existingKeys = $existingQuery
+                ->get(['scheme_id', 'permission_id', 'user_id'])
+                ->mapWithKeys(fn($r) => ["{$r->scheme_id}:{$r->permission_id}:" . ($r->user_id ?? 'null') => true])
+                ->all();
+
+            $now = now();
+            $authId = Auth::id();
+            $rowsToInsert = [];
+
+            foreach ($combinations as $combo) {
+                $key = "{$combo['scheme_id']}:{$combo['permission_id']}:" . ($combo['user_id'] ?? 'null');
+                if (isset($existingKeys[$key])) {
                     $skippedCount++;
                     continue;
                 }
 
-                $payload['created_by'] = Auth::id();
-                $payload['is_active'] = true;
-                SchemePermissionSetting::create($payload);
+                $existingKeys[$key] = true;
+                $rowsToInsert[] = array_merge($basePayload, $combo, [
+                    'group_id' => $groupId,
+                    'created_by' => $authId,
+                    'is_active' => true,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
                 $savedCount++;
+            }
+
+            if (!empty($rowsToInsert)) {
+                foreach (array_chunk($rowsToInsert, 500) as $chunk) {
+                    SchemePermissionSetting::insert($chunk);
+                }
             }
         });
 
@@ -475,7 +577,7 @@ class SchemePermissionSettings extends Component
             return;
         }
 
-        SchemeRestrictionService::clearCache();
+        app(SchemeRestrictionServiceInterface::class)::clearCache();
         $this->closeModal();
 
         $msg = $isEdit
@@ -505,7 +607,7 @@ class SchemePermissionSettings extends Component
             'updated_at' => now(),
         ]);
 
-        SchemeRestrictionService::clearCache();
+        app(SchemeRestrictionServiceInterface::class)::clearCache();
         $this->dispatch('toastr', [
             'type' => 'success',
             'message' => $newState ? 'Rule enabled.' : 'Rule disabled.',
@@ -525,7 +627,7 @@ class SchemePermissionSettings extends Component
             return;
         }
 
-        SchemeRestrictionService::clearCache();
+        app(SchemeRestrictionServiceInterface::class)::clearCache();
         $this->clearSelection();
         $this->dispatch('toastr', ['type' => 'success', 'message' => 'Rule deleted successfully.']);
     }
@@ -549,7 +651,7 @@ class SchemePermissionSettings extends Component
             'updated_at' => now(),
         ]);
 
-        SchemeRestrictionService::clearCache();
+        app(SchemeRestrictionServiceInterface::class)::clearCache();
         $this->clearSelection();
         $this->dispatch('toastr', [
             'type' => 'success',
@@ -572,7 +674,7 @@ class SchemePermissionSettings extends Component
         $count = count($this->selectedGroups);
         SchemePermissionSetting::whereIn('group_id', $this->selectedGroups)->delete();
 
-        SchemeRestrictionService::clearCache();
+        app(SchemeRestrictionServiceInterface::class)::clearCache();
         $this->clearSelection();
         $this->dispatch('toastr', ['type' => 'success', 'message' => "{$count} selected rule(s) deleted."]);
     }
@@ -596,7 +698,7 @@ class SchemePermissionSettings extends Component
             'updated_at' => now(),
         ]);
 
-        SchemeRestrictionService::clearCache();
+        app(SchemeRestrictionServiceInterface::class)::clearCache();
         $this->clearSelection();
         $this->dispatch('toastr', [
             'type' => 'success',
@@ -619,7 +721,7 @@ class SchemePermissionSettings extends Component
 
         SchemePermissionSetting::whereIn('group_id', $groupIds)->delete();
 
-        SchemeRestrictionService::clearCache();
+        app(SchemeRestrictionServiceInterface::class)::clearCache();
         $this->clearSelection();
         $this->dispatch('toastr', ['type' => 'success', 'message' => count($groupIds) . ' filtered rule(s) deleted.']);
     }
@@ -632,18 +734,18 @@ class SchemePermissionSettings extends Component
             $term = '%' . trim($this->search) . '%';
             $baseQuery->where(function ($q) use ($term) {
                 $q->where('remarks', 'ILIKE', $term)
-                    ->orWhereHas('scheme', fn ($sq) => $sq->where('name', 'ILIKE', $term))
-                    ->orWhereHas('permission', fn ($pq) => $pq->where('name', 'ILIKE', $term))
-                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'ILIKE', $term)->orWhere('email', 'ILIKE', $term));
+                    ->orWhereHas('scheme', fn($sq) => $sq->where('name', 'ILIKE', $term))
+                    ->orWhereHas('permission', fn($pq) => $pq->where('name', 'ILIKE', $term))
+                    ->orWhereHas('user', fn($uq) => $uq->where('name', 'ILIKE', $term)->orWhere('email', 'ILIKE', $term));
             });
         }
 
-        if ($this->filterSchemeId !== '') {
-            $baseQuery->where('scheme_id', (int) $this->filterSchemeId);
+        if (!empty($this->filterSchemeIds)) {
+            $baseQuery->whereIn('scheme_id', array_map('intval', $this->filterSchemeIds));
         }
 
-        if ($this->filterPermissionId !== '') {
-            $baseQuery->where('permission_id', (int) $this->filterPermissionId);
+        if (!empty($this->filterPermissionIds)) {
+            $baseQuery->whereIn('permission_id', array_map('intval', $this->filterPermissionIds));
         }
 
         if ($this->filterRuleType !== '') {
@@ -671,7 +773,11 @@ class SchemePermissionSettings extends Component
         $groupIds = $groupedPaginator->pluck('group_id')->filter()->values()->toArray();
 
         $rowsByGroup = !empty($groupIds)
-            ? SchemePermissionSetting::with([
+            ? SchemePermissionSetting::select([
+                'id', 'group_id', 'scheme_id', 'permission_id', 'user_id',
+                'is_restricted', 'district_id', 'subdivision_id', 'rural_urban',
+                'block_id', 'municipality_id', 'gp_id', 'ward_id', 'valid_from', 'valid_to', 'remarks', 'is_active',
+            ])->with([
                 'scheme:id,name',
                 'permission:id,name',
                 'user:id,name,email',
@@ -682,9 +788,9 @@ class SchemePermissionSettings extends Component
                 'panchayat:id,name',
                 'ward:id,name',
             ])
-                ->whereIn('group_id', $groupIds)
-                ->get()
-                ->groupBy('group_id')
+            ->whereIn('group_id', $groupIds)
+            ->get()
+            ->groupBy('group_id')
             : collect();
 
         return view('livewire.scheme-permission-settings', [

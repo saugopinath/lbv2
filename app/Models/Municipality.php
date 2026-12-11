@@ -33,4 +33,9 @@ class Municipality extends Model
     {
         return $this->hasMany(Ward::class);
     }
+
+    public function capacities()
+    {
+        return $this->morphMany(SchemeCapacity::class, 'modelable', 'model_type', 'model_id');
+    }
 }

@@ -25,6 +25,8 @@ return new class extends Migration
             $table->unsignedBigInteger('ward_id')->nullable();
 
             $table->string('remarks', 500)->nullable();
+            $table->dateTime('valid_from')->nullable();
+            $table->dateTime('valid_to')->nullable();
             $table->boolean('is_active')->default(true);
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();

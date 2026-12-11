@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Contracts\WorkflowServiceInterface;
 use App\Models\AcceptRejectInfo;
 use App\Models\BeneficiaryEnclosure;
 use App\Models\BeneficiaryPersonalDetail;
@@ -10,7 +11,6 @@ use App\Models\Scheme;
 use Exception;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
-use App\Services\WorkflowService;
 use Livewire\Component;
 use Illuminate\Support\Facades\DB;
 
@@ -65,7 +65,7 @@ class FinalSubmitModal extends Component
         $this->show = false;
     }
 
-    public function confirmSubmit(WorkflowService $workflowService)
+    public function confirmSubmit(WorkflowServiceInterface $workflowService)
     {
         $select_lgd = session('lgd_session');
         // dd($select_lgd);

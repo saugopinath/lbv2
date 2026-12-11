@@ -2,13 +2,13 @@
 
 namespace App\Livewire\ProcessApplication;
 
+use App\Contracts\WorkflowServiceInterface;
 use App\Helpers\CheckAuthHelper;
 use App\Helpers\SchemeCapacityHelper;
 use App\Helpers\WorkFlowPermissionHelper;
 use App\Models\AcceptRejectInfo;
 use App\Models\BeneficiaryPersonalDetail;
 use App\Models\Codemaster;
-use App\Services\WorkflowService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -50,7 +50,7 @@ class BulkActionModal extends Component
     public string $bulkActionTypeLabel = 'Select Operation';
 
     #[On('openBulkActionModal')]
-    public function openModal(array $selectedIds, WorkflowService $workflowService)
+    public function openModal(array $selectedIds, WorkflowServiceInterface $workflowService)
     {
         $select_lgd = session('lgd_session');
 
@@ -116,7 +116,7 @@ class BulkActionModal extends Component
         $this->bulkActionModal = true;
     }
 
-    public function updatedBulkActionType($value, WorkflowService $workflowService)
+    public function updatedBulkActionType($value, WorkflowServiceInterface $workflowService)
     {
         if (in_array($value, ['R', 'T'])) {
             if ($value == 'T') {

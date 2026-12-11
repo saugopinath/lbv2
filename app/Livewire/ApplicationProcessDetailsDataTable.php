@@ -19,7 +19,7 @@ use App\Models\BeneficiaryPersonalDetail;
 use Livewire\Attributes\On;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use App\Services\WorkflowService;
+use App\Contracts\WorkflowServiceInterface;
 use App\Models\DynamicWorkflowSchemeModule;
 
 class ApplicationProcessDetailsDataTable extends DataTableComponent
@@ -42,9 +42,9 @@ class ApplicationProcessDetailsDataTable extends DataTableComponent
     public $schemeModuleId;
     public array $stepTargets = [];
 
-    public function mount($schemeId = null, ?WorkflowService $workflowService = null, $moduleCode = null, $isFinal = 1): void
+    public function mount($schemeId = null, ?WorkflowServiceInterface $workflowService = null, $moduleCode = null, $isFinal = 1): void
     {
-        $workflowService = $workflowService ?? app(WorkflowService::class);
+        $workflowService = $workflowService ?? app(WorkflowServiceInterface::class);
         $this->schemeId = $schemeId;
         $this->moduleCode = $moduleCode;
         $this->isFinal = $isFinal ?? 1;
@@ -144,7 +144,7 @@ class ApplicationProcessDetailsDataTable extends DataTableComponent
             return $actions;
         }
 
-        $workflowService = app(WorkflowService::class);
+        $workflowService = app(WorkflowServiceInterface::class);
         $targets = !empty($this->stepTargets) ? $this->stepTargets : $workflowService->getWorkflowStepTargets($this->schemeId, $this->schemeModuleId);
 
         $hasIntermediate = false;
@@ -343,7 +343,7 @@ class ApplicationProcessDetailsDataTable extends DataTableComponent
                 ->select('application_id', 'scheme_module_id', 'scheme_id', 'next_level_role_id')
                 ->get();
 
-            $workflowService = app(WorkflowService::class);
+            $workflowService = app(WorkflowServiceInterface::class);
             $hasFinal = false;
             $hasIntermediate = false;
             $stepCache = [];
@@ -369,7 +369,7 @@ class ApplicationProcessDetailsDataTable extends DataTableComponent
     }
 
     #[On('confirm-bulk-revert')]
-    public function confirmBulkRevert($validated, WorkflowService $workflowService)
+    public function confirmBulkRevert($validated, WorkflowServiceInterface $workflowService)
     {
         $ids = $this->getSelected();
         if (empty($ids)) {
