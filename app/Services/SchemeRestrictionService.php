@@ -2,99 +2,71 @@
 
 namespace App\Services;
 
+use App\Contracts\SchemeRestrictionServiceInterface;
 use App\Helpers\DutyWorkFlowPermissionHelper;
-use App\Models\BeneficiaryContactDetail;
+use App\Helpers\SchemeCapacityHelper;
 use App\Models\OfficeMaster;
 use App\Models\Permission;
+use App\Models\SchemeCapacity;
 use App\Models\SchemePermissionSetting;
 use App\Models\User;
 
-class SchemeRestrictionService
+class SchemeRestrictionService implements SchemeRestrictionServiceInterface
 {
     /**
-     * In-memory per-request cache keyed by "schemeId:permissionId".
+     * In-memory per-request caches.
      */
     private static array $ruleCache = [];
+    private static array $permissionCache = [];
 
     public static function clearCache(): void
     {
         self::$ruleCache = [];
+        self::$permissionCache = [];
     }
 
     /**
-     * Resolves the effective LGD location array from the user's active duty office
-     * and (when acting on an application) the applicant's BeneficiaryContactDetail.
+     * Resolves the effective LGD location array strictly from the user's active duty office.
      */
     public function resolveLocationContext(?int $applicationId = null): array
     {
         $location = [];
 
         $duty = DutyWorkFlowPermissionHelper::getCurrentDuty();
-        $officeId = !empty($duty['office_id']) ? (int) $duty['office_id'] : null;
+        $source = null;
 
-        if ($officeId) {
-            $office = OfficeMaster::select([
-                'id', 'district_id', 'subdivision_id', 'block_id',
-                'municipalitiy_id', 'panchayat_id', 'ward_id',
-            ])->find($officeId);
-
-            if ($office) {
-                if ($office->district_id) {
-                    $location['district_id'] = (int) $office->district_id;
-                }
-                if ($office->subdivision_id) {
-                    $location['subdivision_id'] = (int) $office->subdivision_id;
-                }
-                if ($office->block_id) {
-                    $location['rural_urban'] = 2;
-                    $location['block_id'] = (int) $office->block_id;
-                    if ($office->panchayat_id) {
-                        $location['gp_id'] = (int) $office->panchayat_id;
-                    }
-                } elseif ($office->municipalitiy_id) {
-                    $location['rural_urban'] = 1;
-                    $location['municipality_id'] = (int) $office->municipalitiy_id;
-                    if ($office->ward_id) {
-                        $location['ward_id'] = (int) $office->ward_id;
-                    }
-                }
-            }
+        if (array_key_exists('district_id', $duty)) {
+            $source = (object) $duty;
+        } elseif (!empty($duty['office_id'])) {
+            $source = OfficeMaster::select([
+                'id',
+                'district_id',
+                'subdivision_id',
+                'block_id',
+                'municipalitiy_id',
+                'panchayat_id',
+                'ward_id',
+            ])->find((int) $duty['office_id']);
         }
 
-        if ($applicationId) {
-            $contact = BeneficiaryContactDetail::select([
-                'application_id', 'district_id',
-                'rural_urban', 'blockurban', 'gpward',
-            ])->find($applicationId);
-
-            if ($contact) {
-                if ($contact->district_id) {
-                    $location['district_id'] = (int) $contact->district_id;
+        if ($source) {
+            if (!empty($source->district_id)) {
+                $location['district_id'] = (int) $source->district_id;
+            }
+            if (!empty($source->subdivision_id)) {
+                $location['subdivision_id'] = (int) $source->subdivision_id;
+            }
+            if (!empty($source->block_id)) {
+                $location['rural_urban'] = 2;
+                $location['block_id'] = (int) $source->block_id;
+                if (!empty($source->panchayat_id)) {
+                    $location['gp_id'] = (int) $source->panchayat_id;
                 }
-                if ($contact->rural_urban) {
-                    $ru = (int) $contact->rural_urban;
-                    $location['rural_urban'] = $ru;
-                    if ($ru === 2) {
-                        unset($location['municipality_id'], $location['ward_id']);
-                        if ($contact->blockurban) {
-                            $location['block_id'] = (int) $contact->blockurban;
-                        }
-                        if ($contact->gpward) {
-                            $location['gp_id'] = (int) $contact->gpward;
-                        }
-                    } elseif ($ru === 1) {
-                        unset($location['block_id'], $location['gp_id']);
-                        if ($contact->blockurban) {
-                            $location['municipality_id'] = (int) $contact->blockurban;
-                            $subdivId = \App\Models\Municipality::where('id', (int) $contact->blockurban)->value('subdivision_id');
-                            if ($subdivId) {
-                                $location['subdivision_id'] = (int) $subdivId;
-                            }
-                        }
-                        if ($contact->gpward) {
-                            $location['ward_id'] = (int) $contact->gpward;
-                        }
-                    }
+            } elseif (!empty($source->municipalitiy_id)) {
+                $location['rural_urban'] = 1;
+                $location['municipality_id'] = (int) $source->municipalitiy_id;
+                if (!empty($source->ward_id)) {
+                    $location['ward_id'] = (int) $source->ward_id;
                 }
             }
         }
@@ -108,15 +80,12 @@ class SchemeRestrictionService
      */
     public function isAllowed(string|int $permission, int $schemeId, ?User $user = null, array $location = []): bool
     {
-        $permissionId = is_int($permission) || ctype_digit((string) $permission)
-            ? (int) $permission
-            : Permission::where('name', (string) $permission)->value('id');
-
-        if (!$permissionId) {
+        $resolved = $this->resolvePermission($permission);
+        if (!$resolved) {
             return true;
         }
 
-        $rules = $this->getActiveRules($schemeId, $permissionId);
+        $rules = $this->getActiveRules($schemeId, $resolved['id']);
         if ($rules->isEmpty()) {
             return true;
         }
@@ -144,12 +113,142 @@ class SchemeRestrictionService
         return (int) $bestRule->is_restricted === 0;
     }
 
+    /**
+     * Unified access evaluator combining scheme_permission_settings with Partially Open overrides.
+     * Returns ['allowed' => bool, 'mode' => 'normal'|'partially_open'|'blocked', ...].
+     */
+    public function evaluateAccess(
+        string|int $permission,
+        int $schemeId,
+        ?User $user = null,
+        array $location = [],
+        ?int $applicationId = null,
+        ?string $aadhaarToken = null,
+        ?int $entryType = null
+    ): array {
+        $resolved = $this->resolvePermission($permission);
+        if ($this->isAllowed($permission, $schemeId, $user, $location)) {
+            return [
+                'allowed' => true,
+                'mode' => 'normal',
+            ];
+        }
+
+        $permName = $resolved['name'] ?? null;
+        $actionType = $permName ? $this->resolveActionTypeForPermissionName($permName) : null;
+        if ($actionType === null) {
+            return [
+                'allowed' => false,
+                'mode' => 'blocked',
+                'message' => 'This action is currently restricted for the selected scheme/location.',
+            ];
+        }
+
+        $effectiveEntryType = $entryType ?? $this->inferEntryTypeForPermissionName($permName);
+
+        $partial = SchemeCapacityHelper::checkPartiallyOpen(
+            $schemeId,
+            $actionType,
+            $location,
+            $applicationId,
+            $aadhaarToken,
+            $effectiveEntryType
+        );
+
+        if ($partial['allowed']) {
+            return [
+                'allowed' => true,
+                'mode' => 'partially_open',
+                'remaining' => $partial['remaining'] ?? 0,
+                'total_capacity' => $partial['total_capacity'] ?? 0,
+                'rule' => $partial['rule'] ?? null,
+            ];
+        }
+
+        $reason = $partial['reason'] ?? 'blocked';
+        $message = match ($reason) {
+            'quota_exhausted' => 'Partially Open quota for this scheme/location has been exhausted.',
+            'aadhaar_not_whitelisted' => 'This scheme is Partially Open, and the Aadhaar number is not in the allowed list.',
+            default => 'This action is currently restricted for the selected scheme/location.',
+        };
+
+        return [
+            'allowed' => false,
+            'mode' => 'blocked',
+            'reason' => $reason,
+            'message' => $message,
+        ];
+    }
+
+    private function resolvePermission(string|int $permission): ?array
+    {
+        $cacheKey = is_int($permission) || ctype_digit((string) $permission)
+            ? 'id:' . (int) $permission
+            : 'name:' . (string) $permission;
+
+        if (!array_key_exists($cacheKey, self::$permissionCache)) {
+            $row = is_int($permission) || ctype_digit((string) $permission)
+                ? Permission::select(['id', 'name'])->find((int) $permission)
+                : Permission::select(['id', 'name'])->where('name', (string) $permission)->first();
+
+            self::$permissionCache[$cacheKey] = $row ? ['id' => (int) $row->id, 'name' => (string) $row->name] : null;
+        }
+
+        return self::$permissionCache[$cacheKey];
+    }
+
+    private function resolveActionTypeForPermissionName(string $name): ?int
+    {
+        return match (strtolower(trim($name))) {
+            'submit-lb-form',
+            'create-entry',
+            'normal entry allow',
+            'duare sarkar entry allow' => SchemeCapacity::ACTION_ENTRY,
+
+            'normal entry verification allow',
+            'duare sarkar entry verification allow',
+            'bulk actions normal entry verification allow',
+            'bulk actions duare sarkar entry verification allow',
+            'view verifier incomplete' => SchemeCapacity::ACTION_VERIFICATION,
+
+            'normal entry approver allow',
+            'duare sarkar entry approver allow',
+            'bulk actions normal entry approver allow',
+            'bulk actions duare sarkar entry approver allow',
+            'view approver incomplete' => SchemeCapacity::ACTION_APPROVAL,
+
+            'update-mark-beneficiary-details',
+            'request-update-beneficiary' => SchemeCapacity::ACTION_MARKING,
+
+            default => null,
+        };
+    }
+
+    private function inferEntryTypeForPermissionName(string $name): ?int
+    {
+        $lower = strtolower(trim($name));
+        if (str_contains($lower, 'normal entry')) {
+            return 1;
+        }
+        if (str_contains($lower, 'duare sarkar')) {
+            return 2;
+        }
+
+        return null;
+    }
+
     private function getActiveRules(int $schemeId, int $permissionId)
     {
         $cacheKey = "{$schemeId}:{$permissionId}";
 
         if (!isset(self::$ruleCache[$cacheKey])) {
             self::$ruleCache[$cacheKey] = SchemePermissionSetting::active()
+                ->withinDateWindow()
+                ->select([
+                    'id', 'scheme_id', 'permission_id', 'is_restricted', 'user_id',
+                    'district_id', 'subdivision_id', 'rural_urban', 'block_id',
+                    'municipality_id', 'gp_id', 'ward_id',
+                ])
                 ->where('scheme_id', $schemeId)
                 ->where('permission_id', $permissionId)
                 ->get();
