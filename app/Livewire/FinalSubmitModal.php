@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Contracts\DynamicFormHandlerInterface;
 use App\Contracts\WorkflowServiceInterface;
 use App\Models\AcceptRejectInfo;
 use App\Models\BeneficiaryEnclosure;
@@ -65,7 +66,7 @@ class FinalSubmitModal extends Component
         $this->show = false;
     }
 
-    public function confirmSubmit(WorkflowServiceInterface $workflowService)
+    public function confirmSubmit(WorkflowServiceInterface $workflowService, DynamicFormHandlerInterface $formHandler)
     {
         $select_lgd = session('lgd_session');
         // dd($select_lgd);
@@ -84,6 +85,7 @@ class FinalSubmitModal extends Component
                 'beneficiary_id',
                 'scheme_id',
                 'scheme_module_id',
+                'application_type',
                 'next_level_role_id',
                 'is_final',
                 'created_by_dist_code',
@@ -92,6 +94,18 @@ class FinalSubmitModal extends Component
             ->where('application_id', $this->applicationId)
             ->where($this->filter_data)
             ->first();
+
+        $entryType = $BeneficiaryDetails?->application_type ? (int) $BeneficiaryDetails->application_type : null;
+        $entryAccess = $formHandler->evaluateEntryAccess(
+            (int) $this->schemeId,
+            $entryType,
+            $this->applicationId ? (string) $this->applicationId : null
+        );
+        if (!$entryAccess['allowed']) {
+            $this->show = false;
+            session()->flash('error', $entryAccess['message']);
+            return redirect()->route('form');
+        }
 
         if (!$this->schemeModuleId && $BeneficiaryDetails && $BeneficiaryDetails->scheme_module_id) {
             $this->schemeModuleId = $BeneficiaryDetails->scheme_module_id;

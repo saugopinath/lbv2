@@ -2,6 +2,7 @@
 
 namespace App\Livewire\DynamicWorkflow;
 
+use App\Contracts\SchemeRestrictionServiceInterface;
 use App\Models\DynamicWorkflowRequest;
 use App\Models\workflowstepRolemapping;
 use App\Models\DynamicWorkflowModule;
@@ -66,6 +67,22 @@ class ProcessWorkflowModal extends Component
             $this->dispatch('toastr', [
                 'type' => 'error',
                 'message' => 'No request selected'
+            ]);
+            return;
+        }
+
+        $restrictionService = app(SchemeRestrictionServiceInterface::class);
+        $access = $restrictionService->authorizeMarkingRequest(
+            (int) $this->selectedRequest->scheme_id,
+            (int) $this->selectedRequest->ref_id,
+            false,
+            Auth::user(),
+            'update-mark-beneficiary-details'
+        );
+        if (!$access['allowed']) {
+            $this->dispatch('toastr', [
+                'type' => 'error',
+                'message' => $access['message'],
             ]);
             return;
         }

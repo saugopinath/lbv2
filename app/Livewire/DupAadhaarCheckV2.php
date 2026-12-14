@@ -11,6 +11,7 @@ use App\Helpers\WorkFlowPermissionHelper;
 use App\Attributes\Loggable;
 use Illuminate\Support\Facades\Session;
 use App\Contracts\AadhaarEncryptionServiceInterface;
+use App\Contracts\DynamicFormHandlerInterface;
 
 class DupAadhaarCheckV2 extends Component
 {
@@ -58,10 +59,26 @@ class DupAadhaarCheckV2 extends Component
             ];
         }
 
+        $entryAccess = null;
+        if ($this->schemeId) {
+            $entryAccess = app(DynamicFormHandlerInterface::class)->evaluateEntryAccess(
+                (int) $this->schemeId,
+                null,
+                null,
+                $encrypted_aadhaar
+            );
+            if (!$entryAccess['allowed']) {
+                $this->error = $entryAccess['message'];
+                $this->dispatch('hideLoader');
+                return ['status' => 'error', 'message' => $this->error];
+            }
+        }
+
         $this->dispatch('aadhaarChecked', [
             // 'encoded' => $encoded_aadhar, // VV
             // 'hash' => $aadhaar_hash // Previous work, which was replaced by the work done below it
-            'aadhaar_token' => $encrypted_aadhaar
+            'aadhaar_token' => $encrypted_aadhaar,
+            'entry_access' => $entryAccess,
         ]);
 
         $this->dispatch('hideLoader');

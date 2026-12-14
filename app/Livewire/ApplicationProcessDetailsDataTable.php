@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use App\Contracts\WorkflowServiceInterface;
 use App\Models\DynamicWorkflowSchemeModule;
+use App\Models\SchemeCapacity;
 
 class ApplicationProcessDetailsDataTable extends DataTableComponent
 {
@@ -381,12 +382,69 @@ class ApplicationProcessDetailsDataTable extends DataTableComponent
         DB::beginTransaction();
         try {
             $records = BeneficiaryPersonalDetail::whereIn('application_id', $ids)
-                ->select('application_id', 'beneficiary_id', 'scheme_id', 'scheme_module_id', 'next_level_role_id', 'is_clean')
+                ->select('application_id', 'beneficiary_id', 'scheme_id', 'scheme_module_id', 'application_type', 'next_level_role_id', 'is_clean')
                 ->get();
 
             if ($records->isEmpty()) {
                 DB::rollBack();
                 return;
+            }
+
+            if (in_array($action, ['revert', 'reject'], true)) {
+                $items = $records->map(fn($record) => [
+                    'application_id' => (int) $record->application_id,
+                    'entry_type' => $record->application_type ? (int) $record->application_type : null,
+                ])->all();
+
+                $auth = $workflowService->authorizeWorkflowActions(
+                    (int) $this->schemeId,
+                    $action,
+                    $items,
+                    true
+                );
+                if (!$auth['allowed']) {
+                    DB::rollBack();
+                    $this->dispatch('toastr', [
+                        'type' => 'error',
+                        'message' => $auth['message'],
+                    ]);
+                    return;
+                }
+            } elseif (in_array($action, ['verification', 'approver'], true)) {
+                $preStepCache = [];
+                $buckets = [];
+
+                foreach ($records as $record) {
+                    $moduleId = $record->scheme_module_id;
+                    $step = $preStepCache[$moduleId] ??= $workflowService->getLevelRoles($this->schemeId, null, $moduleId);
+                    $isFinal = $step ? (bool) $step->is_final_step : ($action === 'approver');
+                    $capAction = $isFinal ? SchemeCapacity::ACTION_APPROVAL : SchemeCapacity::ACTION_VERIFICATION;
+                    $entryType = $record->application_type ? (int) $record->application_type : null;
+                    $bucketKey = "{$capAction}:" . ($entryType ?? 0);
+
+                    $buckets[$bucketKey]['action'] = $capAction;
+                    $buckets[$bucketKey]['items'][] = [
+                        'application_id' => (int) $record->application_id,
+                        'entry_type' => $entryType,
+                    ];
+                }
+
+                foreach ($buckets as $bucket) {
+                    $auth = $workflowService->authorizeWorkflowActions(
+                        (int) $this->schemeId,
+                        $bucket['action'],
+                        $bucket['items'],
+                        true
+                    );
+                    if (!$auth['allowed']) {
+                        DB::rollBack();
+                        $this->dispatch('toastr', [
+                            'type' => 'error',
+                            'message' => $auth['message'],
+                        ]);
+                        return;
+                    }
+                }
             }
 
             // Batch-query latest parent IDs from accept_reject_infos in 1 query instead of N queries
@@ -401,6 +459,7 @@ class ApplicationProcessDetailsDataTable extends DataTableComponent
             $ipAddress = request()->ip();
             $browser = request()->header('User-Agent');
             $nowDate = Carbon::now()->toDateString();
+            $nowDateTime = Carbon::now();
 
             if ($action === 'revert') {
                 $revertOpType = Codemaster::getIdByCode(21);
@@ -482,13 +541,17 @@ class ApplicationProcessDetailsDataTable extends DataTableComponent
                         $record->update([
                             'next_level_role_id' => $nextRole ?? $record->next_level_role_id,
                             'is_clean'           => 1,
-                            'approval_date'      => $nowDate,
+                            'approval_date'      => $nowDateTime,
+                            'approved_by'        => $userId,
+                            'approved_by_ip'     => $ipAddress,
                         ]);
                         $opType = $finalOpType;
                     } else {
                         $record->update([
                             'next_level_role_id' => $nextRole,
-                            'verification_date'  => $nowDate,
+                            'verification_date'  => $nowDateTime,
+                            'verified_by'        => $userId,
+                            'verified_by_ip'     => $ipAddress,
                         ]);
                         $opType = $verifyOpType;
                     }

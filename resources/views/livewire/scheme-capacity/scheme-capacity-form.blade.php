@@ -419,6 +419,7 @@
                         @php
                             $extra = is_array($rule->extra_condition) ? $rule->extra_condition : [];
                             $masks = (array) ($extra['aadhaar_masks'] ?? []);
+                            $benIds = (array) ($extra['beneficiary_ids'] ?? []);
                             $actionLabel = \App\Models\SchemeCapacity::ACTION_LABELS[(int) $rule->action_type] ?? 'Unknown';
                             $entryTypeLabel = match ((int) ($rule->entry_type ?? 0)) {
                                 1 => 'Normal',
@@ -443,16 +444,25 @@
                             </td>
                             <td class="px-4 py-3 text-gray-700">{{ $scopeName }}</td>
                             <td class="px-4 py-3 text-center">
-                                @if(count($masks) > 0)
-                                    <span class="px-2 py-0.5 bg-amber-100 text-amber-900 rounded-full text-xs font-semibold"
-                                          title="{{ implode(', ', $masks) }}">
-                                        {{ count($masks) }} Aadhaar(s)
-                                    </span>
-                                @else
-                                    <span class="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-full text-xs font-medium">
-                                        Any Aadhaar
-                                    </span>
-                                @endif
+                                <div class="flex flex-wrap items-center justify-center gap-1">
+                                    @if(count($masks) > 0)
+                                        <span class="px-2 py-0.5 bg-amber-100 text-amber-900 rounded-full text-xs font-semibold"
+                                              title="{{ implode(', ', $masks) }}">
+                                            {{ count($masks) }} Aadhaar(s)
+                                        </span>
+                                    @endif
+                                    @if(count($benIds) > 0)
+                                        <span class="px-2 py-0.5 bg-indigo-100 text-indigo-900 rounded-full text-xs font-semibold"
+                                              title="{{ implode(', ', $benIds) }}">
+                                            {{ count($benIds) }} Ben ID(s)
+                                        </span>
+                                    @endif
+                                    @if(count($masks) === 0 && count($benIds) === 0)
+                                        <span class="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-full text-xs font-medium">
+                                            Any
+                                        </span>
+                                    @endif
+                                </div>
                             </td>
                             <td class="px-4 py-3 text-center font-semibold text-gray-800">
                                 {{ $rule->used_count ?? 0 }} / {{ ($rule->total_capacity !== null && $rule->total_capacity !== '') ? $rule->total_capacity : 'Unlimited' }}

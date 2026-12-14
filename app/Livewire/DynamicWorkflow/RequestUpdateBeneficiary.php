@@ -2,6 +2,9 @@
 
 namespace App\Livewire\DynamicWorkflow;
 
+use App\Contracts\SchemeRestrictionServiceInterface;
+use App\Helpers\DuplicateChecker;
+use App\Helpers\SchemeCapacityHelper;
 use App\Models\AgeManagements;
 use App\Models\BeneficiaryPersonalDetail;
 use App\Models\DynamicWorkflowModule;
@@ -9,6 +12,7 @@ use App\Models\DynamicWorkflowRequest;
 use App\Models\DynamicWorkflowSchemeModule;
 use App\Models\Ifsccodemaster;
 use App\Models\Scheme;
+use App\Models\SchemeCapacity;
 use App\Models\UserRoleSchemeOfficeMapping;
 use App\Models\workflowstepRolemapping;
 use App\Services\DynamicWorkflowService;
@@ -18,7 +22,6 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
-use App\Helpers\DuplicateChecker;
 
 class RequestUpdateBeneficiary extends Component
 {
@@ -94,6 +97,16 @@ class RequestUpdateBeneficiary extends Component
         }
         $applicationIds = collect($data['results'])->pluck('application_id')->toArray();
         $this->moduleSchemeId = $data['results'][0]['scheme_id'];
+
+        $searchAuth = $this->authorizeMarkingRequest((int) $this->moduleSchemeId, null, true);
+        if (!$searchAuth['allowed']) {
+            $this->items = [];
+            $this->dispatch('toastr', [
+                'type' => 'error',
+                'message' => $searchAuth['message'],
+            ]);
+            return;
+        }
         // dd($this->moduleSchemeId);
         // dd($this->requestModuleCode);
         $Mainmodule = DynamicWorkflowModule::where('module_code', $this->requestModuleCode)->first();
@@ -181,8 +194,33 @@ class RequestUpdateBeneficiary extends Component
             $this->dispatch('toast', 'error', 'Beneficiary not found');
             return;
         }
+
+        $selectAuth = $this->authorizeMarkingRequest(
+            (int) $this->beneficiary->scheme_id,
+            (int) $this->beneficiary->application_id,
+            true
+        );
+        if (!$selectAuth['allowed']) {
+            $this->beneficiary = null;
+            $this->showFields = false;
+            $this->dispatch('toastr', [
+                'type' => 'error',
+                'message' => $selectAuth['message'],
+            ]);
+            return;
+        }
+
         $this->showFields = true;
         $this->hydrateBeneficiaryData();
+    }
+
+    private function authorizeMarkingRequest(int $schemeId, ?int $applicationId = null, bool $checkQuota = true): array
+    {
+        return app(SchemeRestrictionServiceInterface::class)->authorizeMarkingRequest(
+            $schemeId,
+            $applicationId,
+            $checkQuota
+        );
     }
 
     public function submitRequest()
@@ -217,6 +255,19 @@ class RequestUpdateBeneficiary extends Component
             $this->dispatch('toastr', [
                 'type' => 'error',
                 'message' => 'Select at least one field!'
+            ]);
+            return;
+        }
+
+        $submitAuth = $this->authorizeMarkingRequest(
+            (int) $this->beneficiary->scheme_id,
+            (int) $this->beneficiary->application_id,
+            true
+        );
+        if (!$submitAuth['allowed']) {
+            $this->dispatch('toastr', [
+                'type' => 'error',
+                'message' => $submitAuth['message'],
             ]);
             return;
         }

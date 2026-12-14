@@ -4,11 +4,11 @@ namespace App\Livewire\ProcessApplication;
 
 use App\Contracts\WorkflowServiceInterface;
 use App\Helpers\CheckAuthHelper;
-use App\Helpers\SchemeCapacityHelper;
 use App\Helpers\WorkFlowPermissionHelper;
 use App\Models\AcceptRejectInfo;
 use App\Models\BeneficiaryPersonalDetail;
 use App\Models\Codemaster;
+use App\Models\SchemeCapacity;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -135,7 +135,7 @@ class BulkActionModal extends Component
         }
     }
 
-    public function performBulkAction()
+    public function performBulkAction(WorkflowServiceInterface $workflowService)
     {
         $validated = $this->validate([
             'bulkActionType' => 'required|in:V,A,R,T',
@@ -151,17 +151,46 @@ class BulkActionModal extends Component
 
         $approverRoleId = Codemaster::getIdByCode(23);
         $ids = (array) $this->applicationId;
+        $entryType = $this->entryType ? (int) $this->entryType : null;
+        $isBulk = count($ids) > 1;
+
+        $authAction = match ($this->bulkActionType) {
+            'V' => SchemeCapacity::ACTION_VERIFICATION,
+            'A' => SchemeCapacity::ACTION_APPROVAL,
+            'R', 'T' => $this->bulkActionType,
+            default => null,
+        };
+
+        if ($authAction !== null) {
+            $items = array_map(fn($id) => [
+                'application_id' => (int) $id,
+                'entry_type' => $entryType,
+            ], $ids);
+
+            $auth = $workflowService->authorizeWorkflowActions(
+                (int) $this->schemeId,
+                $authAction,
+                $items,
+                $isBulk
+            );
+            if (!$auth['allowed']) {
+                $this->dispatch('toastr', [
+                    'type' => 'error',
+                    'message' => $auth['message'],
+                ]);
+                return;
+            }
+        }
 
         if ($this->bulkActionType === 'V') {
             foreach ($ids as $id) {
-                if (!$this->checkCapacity($id, $this->nextLevelRoleId)) {
-                    return;
-                }
                 DB::beginTransaction();
                 try {
                     $dbData = [
                         'next_level_role_id' => $this->nextLevelRoleId,
-                        'verification_date' => Carbon::now()->toDateString(),
+                        'verification_date' => Carbon::now(),
+                        'verified_by' => Auth::id(),
+                        'verified_by_ip' => request()->ip(),
                     ];
                     $existingRecord = BeneficiaryPersonalDetail::where('application_id', $id)->where($this->filter_data)->first();
                     $existingRecord->update($dbData);
@@ -194,16 +223,15 @@ class BulkActionModal extends Component
             }
         } elseif ($this->bulkActionType === 'A') {
             foreach ($ids as $id) {
-                if (!$this->checkCapacity($id, $this->nextLevelRoleId)) {
-                    return;
-                }
                 DB::beginTransaction();
                 try {
 
                     $dbData = [
                         'next_level_role_id' => $this->nextLevelRoleId,
                         'is_clean' => 1,
-                        'approval_date' => Carbon::now()->toDateString(),
+                        'approval_date' => Carbon::now(),
+                        'approved_by' => Auth::id(),
+                        'approved_by_ip' => request()->ip(),
                     ];
                     $existingRecord = BeneficiaryPersonalDetail::where('application_id', $id)->where($this->filter_data)->first();
                     $existingRecord->update($dbData);
@@ -331,24 +359,6 @@ class BulkActionModal extends Component
         }
 
         return redirect()->route('lb-application-list', $params);
-    }
-    private function checkCapacity($id, $actionType): bool
-    {
-        $result = SchemeCapacityHelper::checkBulk(
-            $this->schemeId,
-            $actionType,
-            [$id]
-        );
-        if (!$result['is_processed']) {
-            $msg = 'Capacity exceeded for ' . ($result['model'] ?? 'Scheme') .
-                '! Available: ' . ($result['remaining_capacity'] ?? 0);
-            $this->dispatch('toastr', [
-                'type' => 'error',
-                'message' => $msg,
-            ]);
-            return false;
-        }
-        return true;
     }
     public function render()
     {

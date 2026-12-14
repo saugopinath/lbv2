@@ -7,6 +7,7 @@ use App\Contracts\SchemeRestrictionServiceInterface;
 use App\Helpers\AadhaarHelper;
 use App\Helpers\SchemeLookupHelper;
 use App\Helpers\WorkFlowPermissionHelper;
+use App\Models\BeneficiaryPersonalDetail;
 use App\Models\Block;
 use App\Models\District;
 use App\Models\Municipality;
@@ -48,6 +49,10 @@ class PartiallyOpenModal extends Component
     public array $existing_tokens = [];
     public array $existing_masks = [];
     public bool $append_aadhaars = false;
+
+    public string $beneficiary_ids_input = '';
+    public array $existing_beneficiary_ids = [];
+    public bool $append_beneficiary_ids = false;
 
     public array $schemesList = [];
     public array $districtsList = [];
@@ -94,6 +99,7 @@ class PartiallyOpenModal extends Component
                 $this->remarks = (string) ($extra['remarks'] ?? '');
                 $this->existing_tokens = (array) ($extra['aadhaar_tokens'] ?? []);
                 $this->existing_masks = (array) ($extra['aadhaar_masks'] ?? []);
+                $this->existing_beneficiary_ids = array_values(array_unique(array_map('intval', (array) ($extra['beneficiary_ids'] ?? []))));
 
                 $this->applyLocationScope($scope);
             }
@@ -190,6 +196,7 @@ class PartiallyOpenModal extends Component
             'valid_from' => 'nullable|date',
             'valid_to' => 'nullable|date|after_or_equal:valid_from',
             'aadhaar_numbers' => 'nullable|string',
+            'beneficiary_ids_input' => 'nullable|string',
             'remarks' => 'nullable|string|max:500',
         ], [
             'scheme_id.required' => 'Please select a scheme.',
@@ -200,7 +207,7 @@ class PartiallyOpenModal extends Component
             ? [(int) ($this->action_types[0] ?? 0)]
             : array_values(array_unique(array_map('intval', $this->action_types)));
 
-        $requiresAadhaar = !empty(array_intersect($actionTypesToSave, [
+        $supportsBeneficiaryIds = !empty(array_intersect($actionTypesToSave, [
             SchemeCapacity::ACTION_VERIFICATION,
             SchemeCapacity::ACTION_APPROVAL,
             SchemeCapacity::ACTION_MARKING,
@@ -225,18 +232,25 @@ class PartiallyOpenModal extends Component
                 $tokens = $parsed['tokens'];
                 $masks = $parsed['masks'];
             }
-        } elseif ($requiresAadhaar && empty($tokens)) {
-            $this->addError('aadhaar_numbers', 'Aadhaar numbers are required for Verification, Approval, and Marking.');
-            return;
+        }
+
+        $beneficiaryIds = $supportsBeneficiaryIds ? $this->existing_beneficiary_ids : [];
+
+        if ($supportsBeneficiaryIds && trim($this->beneficiary_ids_input) !== '') {
+            $parsedBenIds = $this->parseAndValidateBeneficiaryIds($this->beneficiary_ids_input, (int) $this->scheme_id);
+            if ($parsedBenIds === null) {
+                return;
+            }
+            if (($this->editingRuleId || $this->isCloning) && $this->append_beneficiary_ids && !empty($beneficiaryIds)) {
+                $beneficiaryIds = array_values(array_unique(array_merge($beneficiaryIds, $parsedBenIds)));
+            } else {
+                $beneficiaryIds = $parsedBenIds;
+            }
         }
 
         $capacityValue = ($this->total_capacity !== '' && $this->total_capacity !== null)
             ? (string) ((int) $this->total_capacity)
             : '';
-
-        if ($capacityValue === '' && $requiresAadhaar && !empty($tokens)) {
-            $capacityValue = (string) count($tokens);
-        }
 
         [$modelType, $modelId, $capacityType, $locationScope] = $this->resolveTargetModel();
 
@@ -267,7 +281,7 @@ class PartiallyOpenModal extends Component
             return;
         }
 
-        $extraCondition = [
+        $baseExtraCondition = [
             'doc_type' => 'aadhaar',
             'aadhaar_tokens' => $tokens,
             'aadhaar_masks' => $masks,
@@ -292,6 +306,10 @@ class PartiallyOpenModal extends Component
             if ($this->editingRuleId) {
                 $rule = SchemeCapacity::partiallyOpen()->findOrFail($this->editingRuleId);
                 $actionType = (int) $this->action_types[0];
+                $ruleExtra = $baseExtraCondition;
+                if ($actionType !== SchemeCapacity::ACTION_ENTRY && !empty($beneficiaryIds)) {
+                    $ruleExtra['beneficiary_ids'] = $beneficiaryIds;
+                }
                 $rule->update([
                     'scheme_id' => (int) $this->scheme_id,
                     'capacity_type' => $capacityType,
@@ -300,30 +318,36 @@ class PartiallyOpenModal extends Component
                     'model_id' => $modelId,
                     'entry_type' => $entryType,
                     'total_capacity' => $capacityValue,
-                    'extra_condition' => $extraCondition,
+                    'extra_condition' => $ruleExtra,
                     'is_partially_open' => true,
                     'valid_from' => $validFrom,
                     'valid_to' => $validTo,
                 ]);
             } else {
                 $now = now();
-                $encodedExtra = json_encode($extraCondition);
-                $rowsToInsert = array_map(fn($actionType) => [
-                    'scheme_id' => (int) $this->scheme_id,
-                    'capacity_type' => $capacityType,
-                    'action_type' => $actionType,
-                    'model_type' => $modelType,
-                    'model_id' => $modelId,
-                    'entry_type' => $entryType,
-                    'total_capacity' => $capacityValue,
-                    'extra_condition' => $encodedExtra,
-                    'is_partially_open' => true,
-                    'valid_from' => $validFrom,
-                    'valid_to' => $validTo,
-                    'is_active' => true,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ], $actionTypesToSave);
+                $rowsToInsert = array_map(function ($actionType) use ($baseExtraCondition, $beneficiaryIds, $capacityType, $modelType, $modelId, $entryType, $capacityValue, $validFrom, $validTo, $now) {
+                    $rowExtra = $baseExtraCondition;
+                    if ((int) $actionType !== SchemeCapacity::ACTION_ENTRY && !empty($beneficiaryIds)) {
+                        $rowExtra['beneficiary_ids'] = $beneficiaryIds;
+                    }
+
+                    return [
+                        'scheme_id' => (int) $this->scheme_id,
+                        'capacity_type' => $capacityType,
+                        'action_type' => $actionType,
+                        'model_type' => $modelType,
+                        'model_id' => $modelId,
+                        'entry_type' => $entryType,
+                        'total_capacity' => $capacityValue,
+                        'extra_condition' => json_encode($rowExtra),
+                        'is_partially_open' => true,
+                        'valid_from' => $validFrom,
+                        'valid_to' => $validTo,
+                        'is_active' => true,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
+                }, $actionTypesToSave);
 
                 SchemeCapacity::insert($rowsToInsert);
             }
@@ -378,6 +402,48 @@ class PartiallyOpenModal extends Component
             'tokens' => $tokens,
             'masks' => $masks,
         ];
+    }
+
+    private function parseAndValidateBeneficiaryIds(string $raw, int $schemeId): ?array
+    {
+        $parts = array_values(array_unique(array_filter(array_map('trim', preg_split('/[\s,;]+/', $raw)))));
+        if (empty($parts)) {
+            $this->addError('beneficiary_ids_input', 'Please enter at least one valid Beneficiary ID.');
+            return null;
+        }
+
+        $invalid = [];
+        $ids = [];
+        foreach ($parts as $part) {
+            if (!preg_match('/^\d+$/', $part) || (int) $part <= 0) {
+                $invalid[] = $part;
+                continue;
+            }
+            $ids[] = (int) $part;
+        }
+
+        if (!empty($invalid)) {
+            $this->addError('beneficiary_ids_input', 'Invalid Beneficiary ID(s): ' . implode(', ', array_slice($invalid, 0, 5)));
+            return null;
+        }
+
+        $ids = array_values(array_unique($ids));
+        $found = BeneficiaryPersonalDetail::where('scheme_id', $schemeId)
+            ->whereIn('beneficiary_id', $ids)
+            ->pluck('beneficiary_id')
+            ->map(fn($id) => (int) $id)
+            ->all();
+
+        $missing = array_values(array_diff($ids, $found));
+        if (!empty($missing)) {
+            $this->addError(
+                'beneficiary_ids_input',
+                'Beneficiary ID(s) not found for the selected scheme: ' . implode(', ', array_slice($missing, 0, 5))
+            );
+            return null;
+        }
+
+        return $ids;
     }
 
     private function resolveTargetModel(): array
@@ -538,6 +604,9 @@ class PartiallyOpenModal extends Component
         $this->existing_tokens = [];
         $this->existing_masks = [];
         $this->append_aadhaars = false;
+        $this->beneficiary_ids_input = '';
+        $this->existing_beneficiary_ids = [];
+        $this->append_beneficiary_ids = false;
         $this->blocksList = [];
         $this->municipalitiesList = [];
         $this->gpsList = [];

@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Contracts\DynamicFormHandlerInterface;
 use App\Models\Scheme;
 use Livewire\Component;
 use Livewire\Attributes\On;
@@ -22,6 +23,13 @@ class Form extends Component
             $this->showSchemeDropdown = false;
             $schemeData = Scheme::where('is_active', 1)->first();
             $this->schemeId = $schemeData->id;
+
+            $entryAccess = app(DynamicFormHandlerInterface::class)->evaluateEntryAccess((int) $this->schemeId);
+            if (!$entryAccess['allowed']) {
+                session()->flash('error', $entryAccess['message']);
+                return redirect()->route('dashboard');
+            }
+
             $this->schemeData = true;
             $this->schemeName = $schemeData->name;
         }
@@ -53,11 +61,15 @@ class Form extends Component
             $this->schemeModuleId = $schemeData['scheme_module_id'] ?? null;
             if ($this->moduleCode && !WorkFlowPermissionHelper::canAccessModule($this->moduleCode, $selectedSchemeId)) {
                 $this->schemeData = false;
-                $this->dispatch('toastr', [
-                    'type' => 'error',
-                    'message' => 'You do not have access to this module for the selected scheme.',
-                ]);
-                return;
+                session()->flash('error', 'You do not have access to this module for the selected scheme.');
+                return redirect()->route('form');
+            }
+
+            $entryAccess = app(DynamicFormHandlerInterface::class)->evaluateEntryAccess((int) $selectedSchemeId);
+            if (!$entryAccess['allowed']) {
+                $this->schemeData = false;
+                session()->flash('error', $entryAccess['message']);
+                return redirect()->route('form');
             }
             $this->schemeData = true;
             $this->schemeId = $selectedSchemeId;

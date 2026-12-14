@@ -144,7 +144,6 @@ class SchemeLookupHelper
                     'Duare Sarkar Entry Verification Allow',
                     'Bulk Actions Normal Entry Verification Allow',
                     'Bulk Actions Duare Sarkar Entry Verification Allow',
-                    'view verifier incomplete',
                 ],
             },
             SchemeCapacity::ACTION_APPROVAL => match ($entryType) {
@@ -155,7 +154,6 @@ class SchemeLookupHelper
                     'Duare Sarkar Entry Approver Allow',
                     'Bulk Actions Normal Entry Approver Allow',
                     'Bulk Actions Duare Sarkar Entry Approver Allow',
-                    'view approver incomplete',
                 ],
             },
             SchemeCapacity::ACTION_MARKING => [

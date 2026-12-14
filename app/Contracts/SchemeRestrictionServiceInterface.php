@@ -21,4 +21,22 @@ interface SchemeRestrictionServiceInterface
         ?string $aadhaarToken = null,
         ?int $entryType = null
     ): array;
+
+    public function evaluateFirstBlockedOrPartial(
+        array $permissions,
+        int $schemeId,
+        ?User $user = null,
+        array $location = [],
+        ?int $applicationId = null,
+        ?string $aadhaarToken = null,
+        ?int $entryType = null
+    ): array;
+
+    public function authorizeMarkingRequest(
+        int $schemeId,
+        ?int $applicationId = null,
+        bool $checkQuota = true,
+        ?User $user = null,
+        string $permission = 'request-update-beneficiary'
+    ): array;
 }

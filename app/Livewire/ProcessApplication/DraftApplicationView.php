@@ -2,10 +2,12 @@
 
 namespace App\Livewire\ProcessApplication;
 
+use App\Contracts\SchemeRestrictionServiceInterface;
 use App\Models\Scheme;
 use Livewire\Component;
 use Livewire\Attributes\On;
 use App\Models\BeneficiaryPersonalDetail;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 
 class DraftApplicationView extends Component
@@ -27,6 +29,20 @@ class DraftApplicationView extends Component
                 ->first();
 
             $this->schemeId = $this->application->scheme_id;
+
+            $restrictionService = app(SchemeRestrictionServiceInterface::class);
+            $location = $restrictionService->resolveLocationContext();
+            $listAccess = $restrictionService->evaluateAccess(
+                'lb-application-list',
+                (int) $this->schemeId,
+                Auth::user(),
+                $location,
+                (int) $this->applicationId
+            );
+            if (!$listAccess['allowed']) {
+                session()->flash('error', $listAccess['message']);
+                return redirect()->route('application-lists');
+            }
 
             $this->schemeName = Scheme::where('id', $this->schemeId)->value('name');
 

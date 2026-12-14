@@ -158,17 +158,14 @@
 
                     {{-- Allowed Aadhaar Numbers --}}
                     @php
-                        $requiresAadhaar = !empty(array_intersect(array_map('intval', (array) $action_types), [1, 2, 3]));
+                        $selectedActionInts = array_map('intval', (array) $action_types);
+                        $supportsBeneficiaryIds = !empty(array_intersect($selectedActionInts, [1, 2, 3]));
+                        $hasEntrySelected = in_array(0, $selectedActionInts, true);
                     @endphp
                     <div>
                         <label class="block text-sm font-semibold text-gray-700 mb-1">
                             Allowed Aadhaar Numbers (comma-separated)
-                            @if($requiresAadhaar)
-                                <span class="text-red-500">*</span>
-                                <span class="text-xs font-normal text-amber-700">(Required for Verification, Approval &amp; Marking)</span>
-                            @else
-                                <span class="text-xs font-normal text-gray-400">(Optional)</span>
-                            @endif
+                            <span class="text-xs font-normal text-gray-400">(Optional)</span>
                         </label>
                         @if(($editingRuleId || $isCloning) && !empty($existing_masks))
                             <div class="mb-2 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-1.5">
@@ -188,6 +185,38 @@
                         <p class="text-xs text-gray-500 mt-1">Numbers are validated and stored as encrypted/tokenized JSON (never in plaintext).</p>
                         @error('aadhaar_numbers') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                     </div>
+
+                    {{-- Allowed Beneficiary IDs (Verification, Approval & Marking only) --}}
+                    @if($supportsBeneficiaryIds)
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-1">
+                                Allowed Beneficiary IDs (comma-separated)
+                                <span class="text-xs font-normal text-gray-400">(Optional &mdash; Verification, Approval &amp; Marking only)</span>
+                            </label>
+                            @if($hasEntrySelected)
+                                <div class="mb-2 px-2.5 py-1.5 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-800">
+                                    <strong>Note:</strong> Entry is also selected. Beneficiary IDs only apply to Verification, Approval, and Marking and will <strong>not</strong> be saved to the Entry rule.
+                                </div>
+                            @endif
+                            @if(($editingRuleId || $isCloning) && !empty($existing_beneficiary_ids))
+                                <div class="mb-2 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-1.5">
+                                    <div>
+                                        <span class="font-semibold">Currently whitelisted ({{ count($existing_beneficiary_ids) }}):</span>
+                                        {{ implode(', ', array_slice($existing_beneficiary_ids, 0, 8)) }}@if(count($existing_beneficiary_ids) > 8) ... (+{{ count($existing_beneficiary_ids) - 8 }} more)@endif
+                                    </div>
+                                    <div class="text-amber-700">Leave blank below to keep existing list, or enter new Beneficiary IDs to replace it.</div>
+                                    <label class="inline-flex items-center gap-2 font-medium text-amber-900 cursor-pointer pt-0.5">
+                                        <input type="checkbox" wire:model="append_beneficiary_ids" class="rounded border-amber-400 text-amber-600 focus:ring-amber-500">
+                                        <span>Add to existing Beneficiary IDs list (instead of replacing)</span>
+                                    </label>
+                                </div>
+                            @endif
+                            <textarea rows="2" wire:model="beneficiary_ids_input" placeholder="e.g. 20000001, 20000002"
+                                      class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:ring-2 focus:ring-amber-500 focus:border-amber-500"></textarea>
+                            <p class="text-xs text-gray-500 mt-1">Must belong to existing applications for the selected scheme. Merged into the same rule JSON alongside Aadhaars without double-counting.</p>
+                            @error('beneficiary_ids_input') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                        </div>
+                    @endif
 
                     {{-- Remarks --}}
                     <div>

@@ -2,6 +2,8 @@
 
 namespace App\Livewire;
 
+use App\Contracts\SchemeRestrictionServiceInterface;
+use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 use App\Models\Scheme;
 use Livewire\Attributes\On;
@@ -30,8 +32,23 @@ class ProcessWorkflow extends Component
     public function updateschemeData($schemeData)
     {
         if ($schemeData) {
+            $selectedSchemeId = (int) $schemeData['scheme_id'];
+            $restrictionService = app(SchemeRestrictionServiceInterface::class);
+            $access = $restrictionService->evaluateAccess(
+                'update-mark-beneficiary-details',
+                $selectedSchemeId,
+                Auth::user(),
+                $restrictionService->resolveLocationContext()
+            );
+
+            if (!$access['allowed']) {
+                $this->schemeData = false;
+                session()->flash('error', $access['message']);
+                return redirect()->route('update-mark-beneficiary-details');
+            }
+
             $this->schemeData = true;
-            $this->schemeId = $schemeData['scheme_id'];
+            $this->schemeId = $selectedSchemeId;
             $this->schemeName = $schemeData['scheme_name'];
         } else {
             $this->schemeData = false;

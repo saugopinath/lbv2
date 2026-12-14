@@ -141,6 +141,25 @@ class DynamicForm extends Component
     // Livewire event listener 
     public function onAadhaarChecked($data)
     {
+        $aadhaarToken = $data['aadhaar_token'] ?? null;
+        if ($this->schemeId && $aadhaarToken) {
+            $entryAccess = $data['entry_access'] ?? app(DynamicFormHandlerInterface::class)->evaluateEntryAccess(
+                (int) $this->schemeId,
+                null,
+                null,
+                $aadhaarToken
+            );
+            if (!$entryAccess['allowed']) {
+                $this->aadhaarVerified = false;
+                $this->aadhaarPayload = [];
+                $this->dispatch('toastr', [
+                    'type' => 'error',
+                    'message' => $entryAccess['message'],
+                ]);
+                return;
+            }
+        }
+
         $this->aadhaarVerified = true;
         $this->aadhaarPayload = [
             // 'encoded' => $data['encoded'],
@@ -512,14 +531,38 @@ class DynamicForm extends Component
 
     public function updatedFormDataApplicationType($value)
     {
-        if (!array_key_exists($value, $this->appTypeOptions)) {
-
-            $this->addError('formData.application_type', 'Unauthorized application type.');
-
-            $this->formData['application_type'] = null;
-        } else {
+        if (empty($value)) {
             $this->resetErrorBag('formData.application_type');
+            return;
         }
+
+        if (!array_key_exists($value, $this->appTypeOptions)) {
+            $this->addError('formData.application_type', 'Unauthorized application type.');
+            $this->formData['application_type'] = null;
+            return;
+        }
+
+        $capacityResult = app(DynamicFormHandlerInterface::class)->isCapacityAvailable(
+            (int) $this->schemeId,
+            (int) $this->actionType,
+            [(int) $value],
+            (bool) $this->isEdit,
+            $this->applicationId,
+            $this->aadhaarPayload['aadhaar_token'] ?? null
+        );
+
+        if (!$capacityResult['is_processed']) {
+            $msg = $capacityResult['message'] ?? \App\Helpers\SchemeCapacityHelper::formatExceededMessage($capacityResult);
+            $this->addError('formData.application_type', $msg);
+            $this->dispatch('toastr', [
+                'type' => 'error',
+                'message' => $msg,
+            ]);
+            $this->formData['application_type'] = null;
+            return;
+        }
+
+        $this->resetErrorBag('formData.application_type');
     }
 
     public function updatedFormDataDob($value)
@@ -608,7 +651,8 @@ class DynamicForm extends Component
                     (int) $this->schemeId,
                     (int) $this->actionType,
                     $this->isEdit,
-                    $this->applicationId
+                    $this->applicationId,
+                    $this->aadhaarPayload['aadhaar_token'] ?? null
                 );
             } catch (\Exception $e) {
                 $this->dispatch('hideLoader');
@@ -660,7 +704,8 @@ class DynamicForm extends Component
                 (int) $this->schemeId,
                 (int) $this->actionType,
                 $this->isEdit,
-                $this->applicationId
+                $this->applicationId,
+                $this->aadhaarPayload['aadhaar_token'] ?? null
             );
         } catch (\Exception $e) {
             $this->dispatch('hideLoader');
@@ -913,8 +958,10 @@ class DynamicForm extends Component
         }
 
         $handler = app(DynamicFormHandlerInterface::class);
-        if (!$handler->authorizeEntry((int) $schemeId)) {
-            abort(403, 'You are not authorized to create entry or for any application type entry.');
+        $entryAccess = $handler->evaluateEntryAccess((int) $schemeId);
+        if (!$entryAccess['allowed']) {
+            session()->flash('error', $entryAccess['message']);
+            return redirect()->route('form');
         }
 
         // if (!WorkFlowPermissionHelper::canEntry($schemeId)) {

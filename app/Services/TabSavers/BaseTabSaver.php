@@ -140,6 +140,10 @@ abstract class BaseTabSaver
      */
     protected function handleCreate(object $component, string $modelClass, array $dbData): bool
     {
+        if ($modelClass === \App\Models\BeneficiaryPersonalDetail::class) {
+            $dbData['created_by_ip'] = request()->ip();
+        }
+
         $created = $modelClass::create($dbData);
         if (!$created) {
             $this->notifyError($component, 'Application not created. Please try again.');
