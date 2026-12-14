@@ -25,10 +25,56 @@ class SchemeCapacityHelper
     protected static $filters = [];
     protected static $nextLevelRoleIds = [];
     private static array $codemasterCache = [];
+    private static array $partiallyOpenRulesCache = [];
+    private static array $usedCountCache = [];
+    private static array $appAadhaarCache = [];
+    private static array $appBeneficiaryIdCache = [];
 
     public static function clearCache(): void
     {
         self::$codemasterCache = [];
+        self::$partiallyOpenRulesCache = [];
+        self::$usedCountCache = [];
+        self::$appAadhaarCache = [];
+        self::$appBeneficiaryIdCache = [];
+    }
+
+    public static function formatExceededMessage(array $quota): string
+    {
+        return 'Capacity exceeded for ' . ($quota['model'] ?? 'Scheme') .
+            '! Available: ' . ($quota['remaining_capacity'] ?? 0);
+    }
+
+    /**
+     * Batch-preload aadhaar_token and beneficiary_id for multiple application IDs
+     * to avoid N+1 queries during bulk Partially Open evaluations.
+     */
+    public static function preloadApplicationIdentifiers(array $applicationIds): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $applicationIds), fn($id) => $id > 0)));
+        if (empty($ids)) {
+            return;
+        }
+
+        $missingAadhaar = array_values(array_filter($ids, fn($id) => !array_key_exists($id, self::$appAadhaarCache)));
+        if (!empty($missingAadhaar)) {
+            $tokens = BeneficiaryAadhaar::whereIn('application_id', $missingAadhaar)
+                ->pluck('aadhaar_token', 'application_id')
+                ->all();
+            foreach ($missingAadhaar as $id) {
+                self::$appAadhaarCache[$id] = isset($tokens[$id]) && $tokens[$id] !== '' ? (string) $tokens[$id] : null;
+            }
+        }
+
+        $missingBen = array_values(array_filter($ids, fn($id) => !array_key_exists($id, self::$appBeneficiaryIdCache)));
+        if (!empty($missingBen)) {
+            $benIds = BeneficiaryPersonalDetail::whereIn('application_id', $missingBen)
+                ->pluck('beneficiary_id', 'application_id')
+                ->all();
+            foreach ($missingBen as $id) {
+                self::$appBeneficiaryIdCache[$id] = isset($benIds[$id]) ? (int) $benIds[$id] : null;
+            }
+        }
     }
 
     private static function getCachedCodemasterId(int $code): ?int
@@ -292,20 +338,24 @@ class SchemeCapacityHelper
         ?string $aadhaarToken = null,
         ?int $entryType = null
     ): array {
-        $rules = SchemeCapacity::active()
-            ->partiallyOpen()
-            ->withinDateWindow()
-            ->select([
-                'id', 'scheme_id', 'action_type', 'entry_type',
-                'model_type', 'model_id', 'total_capacity', 'extra_condition',
-                'valid_from', 'valid_to',
-            ])
-            ->where('scheme_id', $schemeId)
-            ->where('action_type', $actionType)
-            ->when($entryType !== null && in_array($entryType, [1, 2], true), function ($q) use ($entryType) {
-                $q->whereIn('entry_type', [$entryType, 0]);
-            })
-            ->get();
+        $rulesKey = "{$schemeId}:{$actionType}:" . ($entryType !== null && in_array($entryType, [1, 2], true) ? $entryType : 'any');
+        if (!array_key_exists($rulesKey, self::$partiallyOpenRulesCache)) {
+            self::$partiallyOpenRulesCache[$rulesKey] = SchemeCapacity::active()
+                ->partiallyOpen()
+                ->withinDateWindow()
+                ->select([
+                    'id', 'scheme_id', 'action_type', 'entry_type',
+                    'model_type', 'model_id', 'total_capacity', 'extra_condition',
+                    'valid_from', 'valid_to',
+                ])
+                ->where('scheme_id', $schemeId)
+                ->where('action_type', $actionType)
+                ->when($entryType !== null && in_array($entryType, [1, 2], true), function ($q) use ($entryType) {
+                    $q->whereIn('entry_type', [$entryType, 0]);
+                })
+                ->get();
+        }
+        $rules = self::$partiallyOpenRulesCache[$rulesKey];
 
         if ($rules->isEmpty()) {
             return ['allowed' => false, 'reason' => 'no_partially_open_rule', 'remaining' => 0];
@@ -329,7 +379,11 @@ class SchemeCapacityHelper
             return ['allowed' => false, 'reason' => 'location_mismatch', 'remaining' => 0];
         }
 
-        $used = self::countUsedForCapacity($bestRule, $schemeId, $actionType);
+        $usedKey = "{$bestRule->id}:{$schemeId}:{$actionType}";
+        if (!array_key_exists($usedKey, self::$usedCountCache)) {
+            self::$usedCountCache[$usedKey] = self::countUsedForCapacity($bestRule, $schemeId, $actionType);
+        }
+        $used = self::$usedCountCache[$usedKey];
         $hasLimit = $bestRule->total_capacity !== null && $bestRule->total_capacity !== '';
         $limit = $hasLimit ? (int) $bestRule->total_capacity : null;
         $remaining = $hasLimit ? max(0, $limit - $used) : null;
@@ -356,13 +410,16 @@ class SchemeCapacityHelper
         }
 
         $extra = is_array($bestRule->extra_condition) ? $bestRule->extra_condition : [];
-        $allowedTokens = array_merge(
+        $allowedTokens = array_values(array_unique(array_filter(array_merge(
             (array) ($extra['aadhaar_tokens'] ?? []),
             (array) ($extra['aadhaar_hashes'] ?? [])
-        );
+        ))));
+        $allowedBeneficiaryIds = $actionType !== SchemeCapacity::ACTION_ENTRY
+            ? array_values(array_unique(array_filter(array_map('intval', (array) ($extra['beneficiary_ids'] ?? [])))))
+            : [];
 
-        // If no Aadhaar whitelist is configured, allow any applicant within location/quota/date window
-        if (empty($allowedTokens)) {
+        // If neither Aadhaar nor Beneficiary ID whitelist is configured, allow any applicant within location/quota/date window
+        if (empty($allowedTokens) && empty($allowedBeneficiaryIds)) {
             return [
                 'allowed' => true,
                 'reason' => 'partially_open_no_aadhaar_restriction',
@@ -376,25 +433,38 @@ class SchemeCapacityHelper
         if ($aadhaarToken !== null && $aadhaarToken !== '') {
             $candidateTokens[] = $aadhaarToken;
         }
-        if ($applicationId !== null) {
-            $benAadhaar = BeneficiaryAadhaar::select('aadhaar_token', 'aadhaar_hash')
-                ->where('application_id', $applicationId)
-                ->first();
-            if ($benAadhaar) {
-                if (!empty($benAadhaar->aadhaar_token)) {
-                    $candidateTokens[] = $benAadhaar->aadhaar_token;
-                }
-                if (!empty($benAadhaar->aadhaar_hash)) {
-                    $candidateTokens[] = $benAadhaar->aadhaar_hash;
-                }
+        if ($applicationId !== null && !empty($allowedTokens)) {
+            if (!array_key_exists($applicationId, self::$appAadhaarCache)) {
+                $token = BeneficiaryAadhaar::where('application_id', $applicationId)->value('aadhaar_token');
+                self::$appAadhaarCache[$applicationId] = ($token !== null && $token !== '') ? (string) $token : null;
+            }
+            if (!empty(self::$appAadhaarCache[$applicationId])) {
+                $candidateTokens[] = self::$appAadhaarCache[$applicationId];
             }
         }
 
-        $matched = !empty($candidateTokens) && !empty(array_intersect($candidateTokens, $allowedTokens));
+        $tokenMatched = !empty($candidateTokens) && !empty($allowedTokens) && !empty(array_intersect($candidateTokens, $allowedTokens));
+        $benMatched = false;
+
+        if (!$tokenMatched && !empty($allowedBeneficiaryIds) && $applicationId !== null) {
+            if (!array_key_exists($applicationId, self::$appBeneficiaryIdCache)) {
+                $val = BeneficiaryPersonalDetail::where('application_id', $applicationId)->value('beneficiary_id');
+                self::$appBeneficiaryIdCache[$applicationId] = $val !== null ? (int) $val : null;
+            }
+            $benId = (int) (self::$appBeneficiaryIdCache[$applicationId] ?? 0);
+            $benMatched = $benId > 0 && in_array($benId, $allowedBeneficiaryIds, true);
+        }
+
+        $matched = $tokenMatched || $benMatched;
+        $notWhitelistedReason = match (true) {
+            !empty($allowedTokens) && !empty($allowedBeneficiaryIds) => 'applicant_not_whitelisted',
+            !empty($allowedBeneficiaryIds) => 'beneficiary_not_whitelisted',
+            default => 'aadhaar_not_whitelisted',
+        };
 
         return [
             'allowed' => $matched,
-            'reason' => $matched ? 'aadhaar_whitelisted' : 'aadhaar_not_whitelisted',
+            'reason' => $matched ? 'aadhaar_whitelisted' : $notWhitelistedReason,
             'remaining' => $remaining,
             'total_capacity' => $limit,
             'rule' => $bestRule,
@@ -412,6 +482,9 @@ class SchemeCapacityHelper
         $extraScope = $extra['location_scope'] ?? [];
         $allowedTokens = array_values(array_filter((array) ($extra['aadhaar_tokens'] ?? [])));
         $allowedHashes = array_values(array_filter((array) ($extra['aadhaar_hashes'] ?? [])));
+        $allowedBeneficiaryIds = $actionType !== SchemeCapacity::ACTION_ENTRY
+            ? array_values(array_unique(array_filter(array_map('intval', (array) ($extra['beneficiary_ids'] ?? [])))))
+            : [];
 
         if ($actionType === SchemeCapacity::ACTION_ENTRY) {
             $q = BeneficiaryPersonalDetail::where('scheme_id', $schemeId)
@@ -428,40 +501,49 @@ class SchemeCapacityHelper
             }
 
             self::applyModelScopeToBeneficiary($q, $capacity->model_type, (int) $capacity->model_id, $extraScope);
-            self::applyAadhaarWhitelistFilter($q, 'application_id', $allowedTokens, $allowedHashes);
+            self::applyWhitelistFilter($q, 'application_id', $allowedTokens, $allowedHashes, [], $schemeId);
             return $q->count();
         }
 
         if ($actionType === SchemeCapacity::ACTION_VERIFICATION || $actionType === SchemeCapacity::ACTION_APPROVAL) {
-            $opCode = $actionType === SchemeCapacity::ACTION_VERIFICATION ? 23 : 0;
-            $opTypeId = self::getCachedCodemasterId($opCode);
+            try {
+                $userCol = $actionType === SchemeCapacity::ACTION_VERIFICATION ? 'verified_by' : 'approved_by';
+                $dtCol = $actionType === SchemeCapacity::ACTION_VERIFICATION ? 'verification_date' : 'approval_date';
 
-            $q = AcceptRejectInfo::where('scheme_id', $schemeId)
-                ->when($opTypeId, fn($inner) => $inner->where('op_type', $opTypeId));
+                $q = BeneficiaryPersonalDetail::where('scheme_id', $schemeId)
+                    ->whereNotNull($dtCol);
 
-            if ($from) {
-                $q->where('created_at', '>=', $from);
-            }
-            if ($to) {
-                $q->where('created_at', '<=', $to);
-            }
-
-            if ($capacity->model_type === User::class) {
-                $q->where('user_id', (int) $capacity->model_id);
-            } else {
-                $contactFilters = self::extractContactFilters($capacity->model_type, (int) $capacity->model_id, $extraScope);
-                if (!empty($contactFilters)) {
-                    $q->whereIn('application_id', function ($sub) use ($contactFilters) {
-                        $sub->select('application_id')->from('pension.beneficiary_contacts');
-                        foreach ($contactFilters as $col => $val) {
-                            $sub->where($col, $val);
-                        }
-                    });
+                if ((int) $capacity->entry_type !== 0) {
+                    $q->where('application_type', (int) $capacity->entry_type);
                 }
-            }
+                if ($from) {
+                    $q->where($dtCol, '>=', $from);
+                }
+                if ($to) {
+                    $q->where($dtCol, '<=', $to);
+                }
 
-            self::applyAadhaarWhitelistFilter($q, 'application_id', $allowedTokens, $allowedHashes);
-            return $q->distinct('application_id')->count('application_id');
+                if ($capacity->model_type === User::class) {
+                    $q->where($userCol, (int) $capacity->model_id);
+                } else {
+                    self::applyModelScopeToBeneficiary($q, $capacity->model_type, (int) $capacity->model_id, $extraScope);
+                }
+
+                self::applyWhitelistFilter($q, 'application_id', $allowedTokens, $allowedHashes, $allowedBeneficiaryIds, $schemeId, 'beneficiary_id');
+                return $q->distinct('application_id')->count('application_id');
+            } catch (\Throwable $e) {
+                return self::countVerificationOrApprovalFromAcceptReject(
+                    $capacity,
+                    $schemeId,
+                    $actionType,
+                    $from,
+                    $to,
+                    $extraScope,
+                    $allowedTokens,
+                    $allowedHashes,
+                    $allowedBeneficiaryIds
+                );
+            }
         }
 
         if ($actionType === SchemeCapacity::ACTION_MARKING) {
@@ -488,8 +570,8 @@ class SchemeCapacityHelper
                 }
             }
 
-            self::applyAadhaarWhitelistFilter($q, 'ref_id', $allowedTokens, $allowedHashes);
-            return (!empty($allowedTokens) || !empty($allowedHashes))
+            self::applyWhitelistFilter($q, 'ref_id', $allowedTokens, $allowedHashes, $allowedBeneficiaryIds, $schemeId);
+            return (!empty($allowedTokens) || !empty($allowedHashes) || !empty($allowedBeneficiaryIds))
                 ? $q->distinct('ref_id')->count('ref_id')
                 : $q->count();
         }
@@ -497,24 +579,87 @@ class SchemeCapacityHelper
         return 0;
     }
 
-    private static function applyAadhaarWhitelistFilter($query, string $appIdCol, array $allowedTokens, array $allowedHashes): void
-    {
-        if (empty($allowedTokens) && empty($allowedHashes)) {
+    private static function countVerificationOrApprovalFromAcceptReject(
+        SchemeCapacity $capacity,
+        int $schemeId,
+        int $actionType,
+        ?Carbon $from,
+        ?Carbon $to,
+        array $extraScope,
+        array $allowedTokens,
+        array $allowedHashes,
+        array $allowedBeneficiaryIds
+    ): int {
+        $opCode = $actionType === SchemeCapacity::ACTION_VERIFICATION ? 23 : 0;
+        $opTypeId = self::getCachedCodemasterId($opCode);
+
+        $q = AcceptRejectInfo::where('scheme_id', $schemeId)
+            ->when($opTypeId, fn($inner) => $inner->where('op_type', $opTypeId));
+
+        if ($from) {
+            $q->where('created_at', '>=', $from);
+        }
+        if ($to) {
+            $q->where('created_at', '<=', $to);
+        }
+
+        if ($capacity->model_type === User::class) {
+            $q->where('user_id', (int) $capacity->model_id);
+        } else {
+            $contactFilters = self::extractContactFilters($capacity->model_type, (int) $capacity->model_id, $extraScope);
+            if (!empty($contactFilters)) {
+                $q->whereIn('application_id', function ($sub) use ($contactFilters) {
+                    $sub->select('application_id')->from('pension.beneficiary_contacts');
+                    foreach ($contactFilters as $col => $val) {
+                        $sub->where($col, $val);
+                    }
+                });
+            }
+        }
+
+        self::applyWhitelistFilter($q, 'application_id', $allowedTokens, $allowedHashes, $allowedBeneficiaryIds, $schemeId, 'beneficiary_id');
+        return $q->distinct('application_id')->count('application_id');
+    }
+
+    private static function applyWhitelistFilter(
+        $query,
+        string $appIdCol,
+        array $allowedTokens,
+        array $allowedHashes,
+        array $allowedBeneficiaryIds,
+        int $schemeId,
+        ?string $directBenIdCol = null
+    ): void {
+        $allAllowedTokens = array_values(array_unique(array_filter(array_merge($allowedTokens, $allowedHashes))));
+        $allAllowedBenIds = array_values(array_unique(array_filter(array_map('intval', $allowedBeneficiaryIds))));
+
+        if (empty($allAllowedTokens) && empty($allAllowedBenIds)) {
             return;
         }
 
-        $query->whereIn($appIdCol, function ($sub) use ($allowedTokens, $allowedHashes) {
-            $sub->select('application_id')
-                ->from('pension.beneficiary_aadhaars')
-                ->where(function ($w) use ($allowedTokens, $allowedHashes) {
-                    if (!empty($allowedTokens)) {
-                        $w->whereIn('aadhaar_token', $allowedTokens);
-                    }
-                    if (!empty($allowedHashes)) {
-                        $method = !empty($allowedTokens) ? 'orWhereIn' : 'whereIn';
-                        $w->{$method}('aadhaar_hash', $allowedHashes);
-                    }
+        // Combined OR condition guarantees 1 beneficiary matching both Aadhaar and Beneficiary ID counts as 1
+        $query->where(function ($outer) use ($appIdCol, $allAllowedTokens, $allAllowedBenIds, $directBenIdCol, $schemeId) {
+            if (!empty($allAllowedTokens)) {
+                $outer->whereIn($appIdCol, function ($sub) use ($allAllowedTokens) {
+                    $sub->select('application_id')
+                        ->from('pension.beneficiary_aadhaars')
+                        ->whereIn('aadhaar_token', $allAllowedTokens);
                 });
+            }
+
+            if (!empty($allAllowedBenIds)) {
+                $method = !empty($allAllowedTokens) ? 'orWhereIn' : 'whereIn';
+                if ($directBenIdCol !== null) {
+                    $outer->{$method}($directBenIdCol, $allAllowedBenIds);
+                } else {
+                    $outer->{$method}($appIdCol, function ($sub) use ($allAllowedBenIds, $schemeId) {
+                        $sub->select('application_id')
+                            ->from('pension.beneficiary_personals')
+                            ->where('scheme_id', $schemeId)
+                            ->whereIn('beneficiary_id', $allAllowedBenIds);
+                    });
+                }
+            }
         });
     }
 

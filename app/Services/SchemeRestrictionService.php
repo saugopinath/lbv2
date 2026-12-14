@@ -169,6 +169,8 @@ class SchemeRestrictionService implements SchemeRestrictionServiceInterface
         $message = match ($reason) {
             'quota_exhausted' => 'Partially Open quota for this scheme/location has been exhausted.',
             'aadhaar_not_whitelisted' => 'This scheme is Partially Open, and the Aadhaar number is not in the allowed list.',
+            'beneficiary_not_whitelisted' => 'This scheme is Partially Open, and the Beneficiary ID is not in the allowed list.',
+            'applicant_not_whitelisted' => 'This scheme is Partially Open, and neither the Aadhaar number nor the Beneficiary ID is in the allowed list.',
             default => 'This action is currently restricted for the selected scheme/location.',
         };
 
@@ -178,6 +180,92 @@ class SchemeRestrictionService implements SchemeRestrictionServiceInterface
             'reason' => $reason,
             'message' => $message,
         ];
+    }
+
+    /**
+     * Evaluate a list of permission aliases/candidates in priority order.
+     * Stops and returns on the first blocked or partially_open result.
+     */
+    public function evaluateFirstBlockedOrPartial(
+        array $permissions,
+        int $schemeId,
+        ?User $user = null,
+        array $location = [],
+        ?int $applicationId = null,
+        ?string $aadhaarToken = null,
+        ?int $entryType = null
+    ): array {
+        $partialResult = null;
+
+        foreach ($permissions as $permission) {
+            $result = $this->evaluateAccess(
+                $permission,
+                $schemeId,
+                $user,
+                $location,
+                $applicationId,
+                $aadhaarToken,
+                $entryType
+            );
+
+            if (!$result['allowed']) {
+                return $result;
+            }
+
+            if (($result['mode'] ?? 'normal') === 'partially_open' && $partialResult === null) {
+                $partialResult = $result;
+            }
+        }
+
+        return $partialResult ?? ['allowed' => true, 'mode' => 'normal'];
+    }
+
+    /**
+     * Authorize a Beneficiary Marking request (restriction + Partially Open + standard Marking quota).
+     */
+    public function authorizeMarkingRequest(
+        int $schemeId,
+        ?int $applicationId = null,
+        bool $checkQuota = true,
+        ?User $user = null,
+        string $permission = 'request-update-beneficiary'
+    ): array {
+        $location = $this->resolveLocationContext();
+        $user = $user ?? auth()->user();
+
+        $access = $this->evaluateAccess(
+            $permission,
+            $schemeId,
+            $user,
+            $location,
+            $applicationId
+        );
+
+        if (!$access['allowed']) {
+            return $access;
+        }
+
+        if ($checkQuota && ($access['mode'] ?? 'normal') === 'normal') {
+            $quota = SchemeCapacityHelper::checkQuota(
+                $schemeId,
+                SchemeCapacity::ACTION_MARKING,
+                [],
+                $user?->id,
+                $location,
+                1
+            );
+
+            if (!$quota['is_processed']) {
+                return [
+                    'allowed' => false,
+                    'mode' => 'blocked',
+                    'reason' => 'quota_exceeded',
+                    'message' => SchemeCapacityHelper::formatExceededMessage($quota),
+                ];
+            }
+        }
+
+        return $access;
     }
 
     private function resolvePermission(string|int $permission): ?array
@@ -202,22 +290,26 @@ class SchemeRestrictionService implements SchemeRestrictionServiceInterface
         return match (strtolower(trim($name))) {
             'submit-lb-form',
             'create-entry',
+            'entry allow',
+            'normal entry',
+            'duare sarkar entry',
             'normal entry allow',
             'duare sarkar entry allow' => SchemeCapacity::ACTION_ENTRY,
 
+            'verification allow',
             'normal entry verification allow',
             'duare sarkar entry verification allow',
             'bulk actions normal entry verification allow',
-            'bulk actions duare sarkar entry verification allow',
-            'view verifier incomplete' => SchemeCapacity::ACTION_VERIFICATION,
+            'bulk actions duare sarkar entry verification allow' => SchemeCapacity::ACTION_VERIFICATION,
 
+            'approver allow',
             'normal entry approver allow',
             'duare sarkar entry approver allow',
             'bulk actions normal entry approver allow',
-            'bulk actions duare sarkar entry approver allow',
-            'view approver incomplete' => SchemeCapacity::ACTION_APPROVAL,
+            'bulk actions duare sarkar entry approver allow' => SchemeCapacity::ACTION_APPROVAL,
 
             'update-mark-beneficiary-details',
+            'update-beneficiary-list',
             'request-update-beneficiary' => SchemeCapacity::ACTION_MARKING,
 
             default => null,

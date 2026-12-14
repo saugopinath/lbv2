@@ -2,16 +2,29 @@
 
 namespace App\Services;
 
+use App\Contracts\SchemeRestrictionServiceInterface;
 use App\Contracts\WorkflowServiceInterface;
-use Illuminate\Support\Facades\Crypt;
-use App\Models\WorkflowsteproleMapping;
-use App\Models\DynamicWorkflowSchemeModule;
-use App\Models\UserRoleSchemeOfficeMapping;
-use Spatie\Permission\PermissionRegistrar;
+use App\Helpers\SchemeCapacityHelper;
+use App\Helpers\SchemeLookupHelper;
 use App\Helpers\WorkFlowPermissionHelper;
+use App\Models\DynamicWorkflowSchemeModule;
+use App\Models\SchemeCapacity;
+use App\Models\UserRoleSchemeOfficeMapping;
+use App\Models\WorkflowsteproleMapping;
+use Illuminate\Support\Facades\Crypt;
+use Spatie\Permission\PermissionRegistrar;
 
 class WorkflowService implements WorkflowServiceInterface
 {
+    public function __construct(
+        private ?SchemeRestrictionServiceInterface $restrictionService = null
+    ) {
+    }
+
+    private function restrictionService(): SchemeRestrictionServiceInterface
+    {
+        return $this->restrictionService ??= app(SchemeRestrictionServiceInterface::class);
+    }
     public function getLevelRoles($schemeId, $rank = null, $schemeModuleId = null, $moduleCode = null)
     {
         $encryptedRoleId = session('lgd_session.role_id');
@@ -271,5 +284,158 @@ class WorkflowService implements WorkflowServiceInterface
     {
         $targets = $this->getWorkflowStepTargets($schemeId, $schemeModuleId);
         return array_values(array_unique(array_column($targets, 'rank')));
+    }
+
+    /**
+     * Evaluate SchemePermissionSettings, Partially Open rules, and standard quotas
+     * for a Dynamic Workflow verification/approval/reject/revert/marking action.
+     */
+    public function authorizeWorkflowAction(
+        int $schemeId,
+        int|string $action,
+        ?int $entryType = null,
+        ?int $applicationId = null,
+        bool $isBulk = false,
+        int $incomingCount = 1
+    ): array {
+        $normalized = is_int($action) ? (string) $action : strtolower(trim((string) $action));
+
+        [$capacityAction, $suffix] = match ($normalized) {
+            '1', 'v', 'verification' => [SchemeCapacity::ACTION_VERIFICATION, 'Verification Allow'],
+            '2', 'a', 'approver', 'approval' => [SchemeCapacity::ACTION_APPROVAL, 'Approver Allow'],
+            'r', 'reject' => [null, 'Reject Allow'],
+            't', 'revert' => [null, 'Revert Allow'],
+            '3', 'marking' => [SchemeCapacity::ACTION_MARKING, null],
+            default => [null, null],
+        };
+
+        $permissions = $this->resolveWorkflowPermissions($normalized, $capacityAction, $suffix, $entryType, $isBulk);
+
+        $restrictionService = $this->restrictionService();
+        $location = $restrictionService->resolveLocationContext();
+        $user = auth()->user();
+
+        if (!empty($permissions)) {
+            $access = $restrictionService->evaluateFirstBlockedOrPartial(
+                $permissions,
+                $schemeId,
+                $user,
+                $location,
+                $applicationId,
+                null,
+                $entryType
+            );
+
+            if (!$access['allowed']) {
+                return [
+                    'allowed' => false,
+                    'reason' => $access['reason'] ?? 'restricted',
+                    'message' => $access['message'] ?? 'This action is currently restricted for the selected scheme/location.',
+                ];
+            }
+        } else {
+            $access = ['allowed' => true, 'mode' => 'normal'];
+        }
+
+        if (($access['mode'] ?? 'normal') === 'normal' && $capacityAction !== null) {
+            $selectedTypes = $entryType && in_array($entryType, [1, 2], true) ? [$entryType] : [];
+            $quota = SchemeCapacityHelper::checkQuota(
+                $schemeId,
+                $capacityAction,
+                $selectedTypes,
+                $user?->id,
+                $location,
+                $incomingCount
+            );
+
+            if (!$quota['is_processed']) {
+                return [
+                    'allowed' => false,
+                    'reason' => 'quota_exceeded',
+                    'message' => SchemeCapacityHelper::formatExceededMessage($quota),
+                    'quota' => $quota,
+                ];
+            }
+        }
+
+        return [
+            'allowed' => true,
+            'mode' => $access['mode'] ?? 'normal',
+            'location' => $location,
+        ];
+    }
+
+    /**
+     * Batch-authorize a list of workflow items [['application_id' => int, 'entry_type' => ?int], ...]
+     * while preloading identifiers to avoid N+1 queries.
+     */
+    public function authorizeWorkflowActions(
+        int $schemeId,
+        int|string $action,
+        array $items,
+        bool $isBulk = true
+    ): array {
+        if (empty($items)) {
+            return ['allowed' => true, 'mode' => 'normal'];
+        }
+
+        SchemeCapacityHelper::preloadApplicationIdentifiers(array_column($items, 'application_id'));
+
+        $total = count($items);
+        foreach (array_values($items) as $idx => $item) {
+            $result = $this->authorizeWorkflowAction(
+                $schemeId,
+                $action,
+                isset($item['entry_type']) ? (int) $item['entry_type'] : null,
+                isset($item['application_id']) ? (int) $item['application_id'] : null,
+                $isBulk,
+                $idx === 0 ? $total : 1
+            );
+
+            if (!$result['allowed']) {
+                return $result;
+            }
+        }
+
+        return ['allowed' => true, 'mode' => 'normal'];
+    }
+
+    private function resolveWorkflowPermissions(
+        string $normalized,
+        ?int $capacityAction,
+        ?string $suffix,
+        ?int $entryType,
+        bool $isBulk
+    ): array {
+        if ($normalized === '3' || $normalized === 'marking') {
+            return ['request-update-beneficiary'];
+        }
+
+        if ($capacityAction !== null && in_array($entryType, [1, 2], true)) {
+            $perms = SchemeLookupHelper::getPermissionNamesForActions([$capacityAction], $entryType);
+            if (!$isBulk) {
+                return array_values(array_filter($perms, fn($p) => !str_starts_with($p, 'Bulk Actions ')));
+            }
+            usort($perms, fn($a, $b) => str_starts_with($b, 'Bulk Actions ') <=> str_starts_with($a, 'Bulk Actions '));
+            return $perms;
+        }
+
+        if ($suffix !== null) {
+            $prefix = match ($entryType) {
+                1 => 'Normal Entry',
+                2 => 'Duare Sarkar Entry',
+                default => null,
+            };
+
+            if ($prefix !== null) {
+                return $isBulk
+                    ? ["Bulk Actions {$prefix} {$suffix}", "{$prefix} {$suffix}"]
+                    : ["{$prefix} {$suffix}"];
+            }
+
+            return [$suffix];
+        }
+
+        return [];
     }
 }

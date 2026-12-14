@@ -67,20 +67,28 @@ return new class extends Migration {
                 created_by_local_body_code integer,
                 other_details jsonb,
                 created_by integer,
+                created_by_ip varchar(45),
                 updated_by integer,
                 is_clean smallint NOT NULL DEFAULT 1,
                 marked_data smallint,
                 jnmp_marked smallint,
                 jnmp_remarks varchar(255),
                 reactive_reason varchar(255),
-                approval_date date,
+                approval_date timestamp without time zone,
                 rejection_date date,
-                verification_date date,
+                verification_date timestamp without time zone,
                 recomendation_date date,
+                verified_by bigint,
+                verified_by_ip varchar(45),
+                approved_by bigint,
+                approved_by_ip varchar(45),
                 created_at timestamp without time zone,
                 updated_at timestamp without time zone
             ) PARTITION BY LIST (scheme_id)
         ");
+
+        $conn->statement("CREATE INDEX IF NOT EXISTS bp_scheme_verified_idx ON {$this->schema}.beneficiary_personals (scheme_id, verified_by, verification_date)");
+        $conn->statement("CREATE INDEX IF NOT EXISTS bp_scheme_approved_idx ON {$this->schema}.beneficiary_personals (scheme_id, approved_by, approval_date)");
 
         /*
         |--------------------------------------------------------------------------
