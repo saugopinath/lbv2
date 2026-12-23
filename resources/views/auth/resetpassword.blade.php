@@ -25,11 +25,13 @@
                 class="w-full px-5 h-12 border border-gray-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-lg" />
         </div>
 
+        @if(config('auth.captcha_enabled'))
         <div class="flex flex-col sm:flex-row items-center gap-3">
             <x-publicForm.text-input id="captcha" class="w-full sm:w-[55%] h-12 px-5 text-lg border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" type="text" name="captcha" :value="old('captcha')"
                 autofocus autocomplete="off" placeholder="Captcha" />
             <x-publicForm.captcha />
         </div>
+        @endif
 
          <x-publicForm.button type="submit" class="w-full h-12 bg-blue-600 hover:bg-blue-700 text-white text-lg font-semibold rounded-xl shadow-md transition-colors duration-200">
                Reset Password

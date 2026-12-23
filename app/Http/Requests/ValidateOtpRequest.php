@@ -14,11 +14,15 @@ class ValidateOtpRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
+        $rules = [
             'otp' => 'required|regex:/[0-9]{6}/|digits:6',
-            'captcha' => 'required|captcha',
-
         ];
+
+        if (config('auth.captcha_enabled')) {
+            $rules['captcha'] = 'required|captcha';
+        }
+
+        return $rules;
     }
     public function messages()
     {

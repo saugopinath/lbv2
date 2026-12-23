@@ -18,11 +18,16 @@ class SetNewPasswordRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [
+        $rules = [
             'password' => 'required',
             'confirm_password' => 'required|same:password',
-            'captcha' => 'required|captcha'
         ];
+
+        if (config('auth.captcha_enabled')) {
+            $rules['captcha'] = 'required|captcha';
+        }
+
+        return $rules;
     }
     public function messages()
     {

@@ -21,10 +21,15 @@ class ForgetpasswordRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [
+        $rules = [
             'mobile_no' => 'required|regex:/[0-9]{10}/|digits:10',
-            'captcha' => 'required|captcha'
         ];
+
+        if (config('auth.captcha_enabled')) {
+            $rules['captcha'] = 'required|captcha';
+        }
+
+        return $rules;
     }
     public function messages()
     {

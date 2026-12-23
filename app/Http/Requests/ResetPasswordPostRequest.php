@@ -20,7 +20,7 @@ class ResetPasswordPostRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [
+        $rules = [
             'user_password' => [
                     'required', 
                     'string', 
@@ -30,8 +30,13 @@ class ResetPasswordPostRequest extends FormRequest
                     'regex:/[!@#$%^&*(),.?":{}|<>]/'
                 ],
             'confirm_user_password' => ['required', 'same:user_password'],
-            'captcha' => 'required|captcha'
         ];
+
+        if (config('auth.captcha_enabled')) {
+            $rules['captcha'] = 'required|captcha';
+        }
+
+        return $rules;
     }
 
     public function messages()

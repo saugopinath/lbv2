@@ -21,12 +21,20 @@ class LoginRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [
+        $rules = [
             'mobile_no' => 'required|regex:/[0-9]{10}/|digits:10',
             'password' => 'required',
-            'captcha' => 'required|captcha',
-            'otp_totp_type' => 'required|in:12,13',
         ];
+
+        if (config('auth.captcha_enabled')) {
+            $rules['captcha'] = 'required|captcha';
+        }
+
+        if (config('auth.otp_totp_enabled')) {
+            $rules['otp_totp_type'] = 'required|in:12,13';
+        }
+
+        return $rules;
     }
     public function messages()
     {

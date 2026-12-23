@@ -116,4 +116,26 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Login OTP / TOTP Verification
+    |--------------------------------------------------------------------------
+    |
+    | Enable or disable OTP/TOTP verification during /login.
+    |
+    */
+
+    'otp_totp_enabled' => env('OTP_TOTP_ENABLED', true),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Login Captcha Verification
+    |--------------------------------------------------------------------------
+    |
+    | Enable or disable captcha verification during /login.
+    |
+    */
+
+    'captcha_enabled' => env('CAPTCHA_ENABLED', true),
+
 ];

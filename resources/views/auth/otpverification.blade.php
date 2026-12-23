@@ -21,6 +21,7 @@
             />
         </div>
 
+        @if(config('auth.captcha_enabled'))
         <!-- Captcha -->
         <div class="flex flex-col sm:flex-row items-center gap-3">
             <x-publicForm.text-input
@@ -33,6 +34,7 @@
             />
             <x-publicForm.captcha />
         </div>
+        @endif
 
         @if($otp_totp_type == 13 && !empty($qrCode))
         <div class="flex flex-col items-center justify-center my-4 p-4 border border-gray-200 rounded-xl bg-white shadow-sm">

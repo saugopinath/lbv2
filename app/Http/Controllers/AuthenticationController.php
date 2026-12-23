@@ -71,6 +71,18 @@ class AuthenticationController  extends Controller
             return back()->withErrors(['password' => [__('messages.passwordexpire')]]);
         }
         if ($valid == 1) {
+            if (!config('auth.otp_totp_enabled')) {
+                $user = User::where('id', $userObj->id)->where('is_active', 1)->first();
+                if (is_null($user)) {
+                    return back()->withErrors(['mobile_no' => [__('messages.mobilenonotregister')]]);
+                }
+
+                $request->session()->flush();
+                Auth::login($user);
+
+                return redirect('/dashboard');
+            }
+
             DB::beginTransaction();
             $generator = TwoFactorAuthFactory::getInstance()->create($userData['otp_totp_type']);
             $otp = $generator->generate();
